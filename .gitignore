@@ -8,3 +8,4 @@
 !vendor/pyodide/*.json
 __pycache__/
 .DS_Store
+!tool/items.json

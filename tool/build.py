@@ -713,6 +713,8 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zo:
 shutil.rmtree(tmp)
 for t, q, f in box_log: print(f'  {t:<26}{q:>4}장  박스 적재 {f*100:5.1f}%')
 print(f'행 {N}개, 총 발주수량 {total}, 확인필요 {len(flags)}건')
+import items as _items
+for _p in _items.PROBLEMS: print('!! ' + _p)     # 품목표가 망가졌으면 사이트에 빨간 글씨로
 # 사이트 파일 이름용: 발주등록일(가장 빠른, YYMMDD) | 입고일 MMDD (빠른 순). 예: 261228_쿠팡발주서(1231입고)
 import datetime as _dtn
 _reg0 = min(row_reg.values()) if row_reg else _dtn.date.today().strftime('%Y%m%d')

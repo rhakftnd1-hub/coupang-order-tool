@@ -1,4 +1,5 @@
 import re
+import items as _items   # 사이트에서 등록한 새 품목 (items.json)
 FABRICS = ['기모M','기모H','3M','3H','쭈리']
 GARMENT = {'맨투맨':'맨투맨','후드티':'후드','후드':'후드','스웻팬츠':'스웻팬츠','반팔티셔츠':'반팔티','반팔티':'반팔티'}
 # 숫자 사이즈는 1~2자리만 (데님 28, 솔트워싱 1~4). 'L.LM2003'의 2003 같은 모델번호를 사이즈로 잡지 않게
@@ -53,6 +54,10 @@ def parse(name):
         return ('트레이닝', ''.join(t[:k]) or '무지', '트레이닝팬츠', size, color, '' if size else '사이즈 확인')
     gi = next((i for i, w in enumerate(t) if w in GARMENT), None)
     if gi is None:
+        m = _items.match(t)          # 기존 규칙으로 못 찾은 상품만 등록 품목에서 찾음
+        if m:
+            it, a, b = m; size, color = _size_color(t[b:])
+            return (it['name'], ''.join(t[:a]) or '무지', it['name'], size, color, '' if size else '사이즈 확인')
         return ('(미분류)', '', '', '', '', '옷 종류를 못 찾음')
     garment = GARMENT[t[gi]]
     size, color = _size_color(t[gi+1:])

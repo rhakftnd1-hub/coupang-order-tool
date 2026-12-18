@@ -1,4 +1,5 @@
 """옷 한 장 무게(kg). 사용자 파일 '엘라모_옷_무게.docx' (2026-12-18). 무게가 비어 있는 옷은 아직 안 잰 것 -> None."""
+import items as _items
 SIZES = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL']
 def _tab(*v): return dict(zip(SIZES, v))
 W_3H = _tab(.56, .56, .6, .62, .64, .7, .72)   # S는 안 쟀음 -> M 무게로 (사용자 지시)
@@ -19,6 +20,8 @@ W_SWEAT = {   # 스웻팬츠 (길이, 모델)
 def weight_of(fab, gar, size, name):
     """한 장 무게(kg) 또는 None(안 잼). '사이드 패널 와이드 원턱 스웻팬츠'는 사이드패널 칸으로 봄."""
     size = str(size).strip().upper()
+    it = _items.by_gar(gar)                 # 사이트에서 등록한 품목: 등록한 무게 (안 적은 사이즈는 None)
+    if it: return it['weight'].get(size)
     if '청바지' in name or '반바지' in name or gar in ('데님팬츠', '반바지'): return None
     if gar == '반팔티' or '반팔' in name: return W_BANPAL.get(size)
     if '컴포트' in name or '솔트워싱' in name:

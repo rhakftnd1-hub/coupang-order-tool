@@ -3,6 +3,8 @@ import math, colorsys
 BIG = {'2XL', '3XL', '4XL', '5XL'}
 
 from weights import weight_of
+import items as _items   # 사이트에서 등록한 새 품목 (items.json)
+from parse import parse as _parse
 WEIGHT_LIMIT = 26.0   # 택배 박스 한도 kg
 
 WEIGHT_MARGIN = 1.25  # 평소에는 26kg보다 1~1.5kg 덜 담아 여유 (사용자 12/18). 꽉 채워야 할 때(tight)만 26kg까지
@@ -21,6 +23,8 @@ def count_weight(row):
     """택배 '약 40장'을 셀 때 한 장을 몇 장으로 칠지 (사용자 12/18: 기모는 부피가 커서 섞이면 안 닫힘).
     반팔 0 (장수에 안 셈), 기모M 1.1, 기모H 1.5, 나머지 1"""
     fab, gar, name = row[6], row[8], row[4]
+    it = _items.by_gar(gar)
+    if it: return it['volume']
     if gar == '반팔티' or '반팔' in name: return 0
     if fab == '기모M': return 1.0 if _GIMO_M_ONE else 1.1     # 1.25였다가 1215 대구2(기모M 18·기모H 6 섞인 35장) 한 박스 닫힘 -> 1.1 (사용자 12/18)
     if fab == '기모H': return 1.5
@@ -30,6 +34,8 @@ def count_weight(row):
 
 def _capacity_table(fab, gar, size, name):
     """한 박스 최대 장수 (사용자 기준, 2026-12-08)"""
+    it = _items.by_gar(gar)
+    if it: return it['box'].get(str(size).upper(), it['box']['기본'])
     if gar == '반팔티' or '반팔' in name: return 100
     if '반바지' in name: return 75                                               # 머슬핏 반바지 한 박스 70~80장 (사용자 12/18)
     if '트레이닝팬츠' in name: return 90 if '7부' in name else 40                 # 기본·조거 40, 7부 90 (사용자 12/18)
@@ -53,6 +59,8 @@ def _fill(b, cap):
 
 def truck_capacity(fab, gar, size, name):
     """트럭(파레트) 박스 최대 장수: 26kg 상관없이 박스에 다 들어가는 만큼 (사용자 예시 기준, 2026-12-15)"""
+    it = _items.by_gar(gar)
+    if it: return it['truck']
     if gar == '반팔티' or '반팔' in name: return 100
     if '컴포트' in name or '솔트워싱' in name: return 30
     if '반바지' in name: return 75
@@ -322,6 +330,8 @@ def display_name(name, fab, gar):
     """사용자 발주서처럼 짧게 (2026-12-08): '엘라모'·'남녀공용'·'쭈리'·'오버핏'·'SW' 빼기,
     후드티->후드, 반팔티셔츠->반팔, 영어 색상->한글, 솔트워싱은 '컴포트'도 뺌,
     3M/3H/기모M/기모H는 맨투맨·후드 단어 생략"""
+    it = _items.by_gar(gar)
+    if it: name = _items.rename(name, it)
     t = (' ' + name + ' ').replace(' 사이드 패널 와이드 원턱 ', ' 사이드 패널 ')
     t = t.replace(' 남성 워싱 와이드 밴딩 데님 팬츠 ', ' 남성 워싱 와이드 팬츠 ').split()    # 사용자 12/18
     t = [w for w in t if w not in ('엘라모', '남녀공용', '쭈리', '오버핏', 'SW')]
@@ -340,6 +350,8 @@ def _tint(hexrgb, tint):
 # 샘플 파일 테마색(Office) + 밝기
 ACC4, ACC6, LT2, ACC1, DK2, ACC2 = 'FFC000', '70AD47', 'E7E6E6', '5B9BD5', '44546A', 'ED7D31'
 def fill_color(name, fab, gar):
+    it = _items.by_gar(gar)
+    if it: return it['color']
     # 판별 순서: 스웻팬츠 -> 반팔 -> 트레이닝 -> 데님·반바지 -> 기모 -> 쭈리 -> 반집업·트랙 -> 3M/3H
     if gar == '스웻팬츠':     # 다른 품목과 안 겹치는 색 (사용자 12/18). '사이드 패널 와이드 원턱'은 사이드패널
         return {'사이드패널': 'C9B8E6', '와이드원턱': 'F4C2D7'}.get(fab)   # 연보라 / 연분홍
@@ -363,6 +375,8 @@ def fill_color(name, fab, gar):
 def barcode_name(name):
     """바코드 시트 상품이름: 원본 이름에서 엘라모·쭈리 제거(솔트워싱이면 컴포트도 제거), 띄어쓰기 제거.
     맨투맨·후드 단어는 남김 (바코드 샘플 기준)"""
+    it = _items.by_gar(_parse(name)[2])
+    if it: name = _items.rename(name, it)
     s = ' ' + name + ' '
     s = s.replace(' 사이드 패널 와이드 원턱 ', ' 사이드패널 ').replace(' 여성 옆핀턱 와이드 데님 ', ' 옆핀턱 데님 ')
     s = s.replace(' 남성 워싱 와이드 밴딩 데님 팬츠 ', ' 남성 워싱 와이드 팬츠 ').replace(' 남성 워싱 와이드 밴딩 데님 ', ' 남성 워싱 와이드 팬츠 ')   # 사용자 12/18
