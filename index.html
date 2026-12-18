@@ -68,7 +68,7 @@
   <div id="result" class="card hidden">
     <p class="step"><span class="num">3</span>결과</p>
     <div id="outs"></div>
-    <details><summary>작업 기록 전체 보기</summary><pre id="log"></pre></details>
+    <details id="logbox" class="hidden"><summary>작업 기록 전체 보기</summary><pre id="log"></pre></details>
   </div>
 
   <p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송·저장되지 않습니다. 화면을 닫으면 사라집니다.</p>
@@ -183,30 +183,23 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         dl.appendChild(a);
       });
       box.appendChild(dl);
-      const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = summary(log); box.appendChild(sm);
+      const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
       nOk++;
     } catch (e) { box.innerHTML += `<p class="bad">오류: ${esc(e.message)}</p>`; }
   }
   $('result').classList.remove('hidden');
+  $('logbox').classList.toggle('hidden', nOk === list.length);
   if (nOk === list.length) setStatus(`완료되었습니다. 파일 ${nOk}개를 정리했습니다. 내려받으세요.`);
   else setStatus(`${list.length}개 중 ${list.length - nOk}개를 만들지 못했습니다. 아래 내용을 확인해 주세요.`, 'err');
   refresh();
 };
 
 function summary(log) {
+  // 정상일 땐 아무것도 안 보임. 문제가 있을 때만 경고를 보여 줌.
   const L = log.split('\n'); let h = '';
-  const tot = L.find(l => l.startsWith('행 '));
-  if (tot) h += `<p><b>${esc(tot)}</b></p>`;
   const flags = L.filter(l => l.startsWith('  - '));
   if (flags.length) h += `<p class="bad">확인이 필요한 상품 ${flags.length}건 (상품목록에 빨간색으로 표시됨)</p><pre>${esc(flags.join('\n'))}</pre>`;
   L.filter(l => l.startsWith('!!')).forEach(l => h += `<p class="bad">${esc(l)}</p>`);
-  const bx = L.find(l => l.startsWith('센터별 박스 수'));
-  if (bx) {
-    const items = bx.replace(/^[^:]*\):\s*/, '').split(', ');
-    h += '<table><tr><th>센터 · 입고일</th><th>박스 수</th></tr>' + items.map(s => {
-      const m = s.match(/^(.*) (\d+)(\(.*\))?$/); return m ? `<tr><td>${esc(m[1])}</td><td>${m[2]}${m[3] ? ' <span class="warn">' + esc(m[3]) + '</span>' : ''}</td></tr>` : '';
-    }).join('') + '</table>';
-  }
   return h;
 }
 boot();
