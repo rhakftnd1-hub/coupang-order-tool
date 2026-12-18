@@ -1,0 +1,10 @@
+# 쿠팡 원본·결과 파일은 절대 올리지 않음 (매입가·회송담당자 정보, 발주 내용)
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.docx
+*.json
+!vendor/pyodide/*.json
+__pycache__/
+.DS_Store

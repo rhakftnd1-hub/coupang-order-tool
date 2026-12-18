@@ -1,0 +1,580 @@
+"""쿠팡 발주 원본(xlsx) -> 상품이름 자동 분리 + 피벗테이블 2개(옷 / 나염) 파일 생성
+사용: python3 build.py 결과.xlsx 발주일(1208) 입고예정일("12/14(월)") 원본.xlsx [추가발주.xlsx ...]"""
+import sys, os, re, zipfile, shutil, tempfile
+from collections import OrderedDict, defaultdict
+from xml.sax.saxutils import escape
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from parse import parse
+from weights import weight_of
+from order import capacity, truck_capacity, plan_center, MAX_BOX, display_name, fill_color, barcode_name
+
+# 사용: python3 build.py 결과.xlsx 발주일 입고예정일 원본1.xlsx [원본2.xlsx ...]  (추가발주 파일은 뒤에 계속)
+args = sys.argv[1:]
+MOVES = None
+if '--moves' in args:                      # --moves 조정.json : 박스 수동 조정
+    k = args.index('--moves'); MOVES = args[k + 1]; del args[k:k + 2]
+EDIT = None
+if '--edit' in args:                       # --edit 고친파일.xlsx : 원본데이터 '박스' 칸을 고친 파일로 다시 만들기
+    k = args.index('--edit'); EDIT = args[k + 1]; del args[k:k + 2]
+SPLIT = '--split' in args          # --split : 입고일마다 파일을 따로 만들기 (기본은 한 파일에 입고일별 블록)
+if SPLIT: args.remove('--split')
+out, ORDER_DATE, ARRIVE, srcs = args[0], args[1], args[2], args[3:]
+# 입고예정일이 여러 개면 날짜별로 나눠서 파일을 따로 만듦 (같은 센터라도 입고일이 다르면 쉽먼트가 달라서)
+def _arrive_of(r, ia): return str(r[ia]).strip() if ia is not None and r[ia] not in (None, '') else ''
+if SPLIT and not EDIT and not os.environ.get('BUILD_CHILD'):
+    _dates = OrderedDict()
+    for _s in srcs:
+        _ws = openpyxl.load_workbook(_s)['상품목록']
+        _it = _ws.iter_rows(values_only=True)
+        _h = [str(h).strip() if h is not None else '' for h in next(_it)]
+        _ia = _h.index('입고예정일') if '입고예정일' in _h else None
+        for _r in _it:
+            if _r[_h.index('상품이름')] not in (None, ''): _dates[_arrive_of(_r, _ia)] = 1
+    if len(_dates) > 1:
+        import subprocess
+        base = out[:-5] if out.endswith('.xlsx') else out
+        print(f"입고예정일이 {len(_dates)}개라 날짜별로 나눠 만듭니다: " + ', '.join(_dates))
+        for _d in sorted(_dates):
+            _tmp = tempfile.mkdtemp(); _files = []
+            for _k, _s in enumerate(srcs):
+                _wb = openpyxl.load_workbook(_s); _ws = _wb['상품목록']
+                _h = [str(c.value).strip() if c.value is not None else '' for c in _ws[1]]
+                _ia = _h.index('입고예정일') + 1 if '입고예정일' in _h else None
+                for _i in range(_ws.max_row, 1, -1):
+                    _v = _ws.cell(_i, _ia).value if _ia else None
+                    if (str(_v).strip() if _v not in (None, '') else '') != _d: _ws.delete_rows(_i)
+                _f = os.path.join(_tmp, f'src{_k}.xlsx'); _wb.save(_f); _files.append(_f)
+            _lab = f'{_d[4:6]}/{_d[6:8]}' if len(_d) == 8 and _d.isdigit() else (_d or ARRIVE)
+            _suf = (_d[4:] if len(_d) == 8 and _d.isdigit() else 'x')
+            _cmd = [sys.executable, os.path.abspath(__file__), f'{base}_입고{_suf}.xlsx', ORDER_DATE, _lab] + _files + (['--moves', MOVES] if MOVES else [])
+            print(f'--- 입고 {_lab} ---'); sys.stdout.flush()
+            if subprocess.run(_cmd, env=dict(os.environ, BUILD_CHILD='1')).returncode: raise SystemExit(f'입고 {_lab} 만들기 실패')
+        raise SystemExit(0)
+REG_MODE = ORDER_DATE in ('등록일', 'reg')     # 블록 앞 날짜 = 발주등록일 (여러 개면 가장 빠른 날, 사용자 12/18)
+row_reg = {}
+if ORDER_DATE in ('auto', '오늘'):                  # 발주일을 안 정하면 받은 날(오늘) MMDD
+    import datetime; ORDER_DATE = datetime.date.today().strftime('%m%d')
+HEAD = ['발주번호','물류센터','상품번호','상품바코드','상품이름','발주수량','원단','나염','옷','사이즈','색상','확인필요']
+rows, hidden, seen = [], [], set()
+row_date = {}                               # id(row) -> 입고예정일 (예: 20261222)
+box_spec = {}                               # --edit: id(row) -> [(박스번호, 장수)], 옮김 표시
+moved_mark = set()
+ship_mark = {}                              # --edit: id(row) -> '트럭' (원본데이터 '배송' 칸)
+orig_qty = {}                               # (발주번호, 바코드) -> 원본 수량 (점검 시트 대조용)
+def parse_box(v, qty, where):
+    t = str(v).strip() if v is not None else ''
+    if t == '': raise SystemExit(f'박스번호가 비어 있음: {where}')
+    out_ = []
+    for part in t.replace(' ', '').split(','):
+        if ':' in part:
+            b, q = part.split(':'); out_.append((int(float(b)), int(float(q))))
+        else:
+            out_.append((int(float(part)), None))
+    if len(out_) == 1 and out_[0][1] is None: return [(out_[0][0], qty)]
+    if any(q is None for _, q in out_): raise SystemExit(f'박스를 나눌 때는 "1:30,2:10"처럼 장수까지 적어야 함: {where} -> {t}')
+    if sum(q for _, q in out_) != qty: raise SystemExit(f'나눈 장수 합이 발주수량({qty})과 다름: {where} -> {t}')
+    return out_
+if EDIT:
+    wb_e = openpyxl.load_workbook(EDIT)
+    ws_e = wb_e['원본데이터']
+    it = ws_e.iter_rows(values_only=True)
+    hdr = [str(h).strip() if h is not None else '' for h in next(it)]
+    if '박스' not in hdr: raise SystemExit("원본데이터 시트에 '박스' 칸이 없음 (새 도구로 만든 파일이어야 함)")
+    ib, im = hdr.index('박스'), (hdr.index('옮김') if '옮김' in hdr else None)
+    ish = hdr.index('배송') if '배송' in hdr else None
+    for n, r in enumerate(it, start=2):
+        if r[4] in (None, ''): continue
+        row = [str(r[i]) for i in range(5)] + [int(str(r[5]).replace(',', ''))] + [('' if r[i] is None else str(r[i])) for i in range(6, 12)]
+        rows.append(row)
+        row_date[id(row)] = str(r[15]).strip() if len(r) > 15 and r[15] not in (None, '') else ''
+        key = (row[0], row[3])
+        if key in seen: raise SystemExit(f'중복 행: {key}')
+        seen.add(key)
+        box_spec[id(row)] = parse_box(r[ib], row[5], f'원본데이터 {n}행 {row[1]} {row[4]}')
+        if im is not None and str(r[im] or '').strip().upper() in ('O', 'Y', '1', 'V'): moved_mark.add(id(row))
+        if ish is not None and str(r[ish] or '').strip() == '트럭': ship_mark[id(row)] = '트럭'
+    if '점검' in wb_e.sheetnames:            # 처음 만들 때 적어 둔 원본 수량과 대조 (수량을 실수로 고치지 않았는지)
+        ws_c = wb_e['점검']; start = None
+        for y, r in enumerate(ws_c.iter_rows(values_only=True), start=1):
+            if r and r[0] == '발주번호' and len(r) > 3 and r[3] == '원본 수량': start = y; continue
+            if start and r and r[0]: orig_qty[(str(r[0]), str(r[2]))] = int(r[3])
+        cur = {(r[0], r[3]): r[5] for r in rows}
+        bad = [k for k in set(orig_qty) | set(cur) if orig_qty.get(k) != cur.get(k)]
+        if orig_qty and bad: raise SystemExit('원본 수량과 다른 줄이 있음 (수량은 고치면 안 됨): ' + ', '.join(f'{k}: 원본 {orig_qty.get(k)} / 지금 {cur.get(k)}' for k in bad))
+    if 'hiddenSheet' in wb_e.sheetnames:
+        hidden = [r[0] for r in wb_e['hiddenSheet'].iter_rows(values_only=True)]
+for src in ([] if EDIT else srcs):
+    wb_in = openpyxl.load_workbook(src)
+    if '상품목록' not in wb_in.sheetnames: raise SystemExit(f"쿠팡 발주 파일이 아닌 것 같습니다: '상품목록' 시트가 없음 ({os.path.basename(src)})")
+    ws_in = wb_in['상품목록']
+    if not hidden and 'hiddenSheet' in wb_in.sheetnames:
+        hidden = [r[0] for r in wb_in['hiddenSheet'].iter_rows(values_only=True)]
+    it = ws_in.iter_rows(values_only=True)
+    hdr = [str(h).strip() if h is not None else '' for h in next(it)]
+    ia_ = hdr.index('입고예정일') if '입고예정일' in hdr else None
+    _miss = [h for h in HEAD[:6] if h not in hdr]
+    if _miss: raise SystemExit(f"쿠팡 발주 파일이 아닌 것 같습니다: 머리글에 {', '.join(_miss)} 칸이 없음 ({os.path.basename(src)})")
+    ix = {h: hdr.index(h) for h in HEAD[:6]}           # 열 위치는 머리글 이름으로 찾음 (쿠팡 양식이 달라도 됨)
+    for r in it:
+        name = r[ix['상품이름']]
+        if name in (None, ''): continue
+        key = (str(r[ix['발주번호']]), str(r[ix['상품바코드']]))
+        if key in seen: raise SystemExit(f'중복 행: {key} — 같은 발주가 두 파일에 있음')
+        seen.add(key)
+        qv = r[ix['발주수량']]
+        qty = int(str(qv).replace(',', '')) if qv not in (None, '') else 0
+        rows.append([str(r[ix[h]]) for h in HEAD[:5]] + [qty] + list(parse(str(name))))
+        row_date[id(rows[-1])] = str(r[ia_]).strip() if ia_ is not None and r[ia_] not in (None, '') else ''
+        if '발주등록일시' in hdr:
+            _d = ''.join(ch for ch in str(r[hdr.index('발주등록일시')] or '') if ch.isdigit())
+            if len(_d) >= 8: row_reg[id(rows[-1])] = _d[4:8]
+        orig_qty[key] = qty
+def arr_label(d): return f'{d[4:6]}/{d[6:8]}' if len(d) == 8 and d.isdigit() else ARRIVE
+DATES = list(OrderedDict.fromkeys(row_date[id(r)] for r in rows))
+ARRIVE_ALL = ', '.join(arr_label(d) for d in DATES) if len(DATES) > 1 else ARRIVE
+ckey = lambda r: (r[1], row_date[id(r)])     # 같은 센터라도 입고일이 다르면 다른 쉽먼트
+# 블록 순서: 파일 순서대로 (추가발주 파일은 기존 블록 뒤에 붙음), 파일 안에서는 쿠팡 원본 순서
+
+if not orig_qty: orig_qty = {(r[0], r[3]): r[5] for r in rows}
+
+# ---------- 정렬 규칙 ----------
+SIZE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL']
+def size_key(s): return (0, SIZE_ORDER.index(s)) if s in SIZE_ORDER else (1, s)
+COLOR_FIRST = ['블랙','아이보리']
+def color_key(c): return (0, COLOR_FIRST.index(c)) if c in COLOR_FIRST else (1, c)
+def plain_key(v): return (1, v) if v.startswith('(') else (0, v)
+ORDER = {1: plain_key, 6: plain_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
+AXIS = [1, 6, 7, 8, 9, 10]          # 공유항목으로 둘 필드(피벗에 쓰는 필드)
+shared = {f: sorted({r[f] for r in rows}, key=ORDER[f]) for f in AXIS}
+idx = {f: {v: i for i, v in enumerate(shared[f])} for f in AXIS}
+
+# ---------- 시트 작성 ----------
+F = '맑은 고딕'
+font, bold = Font(name=F, size=10), Font(name=F, size=10, bold=True)
+thin = Side(style='thin', color='BFBFBF'); thin_k = Side(style='thin')
+hdr_fill = PatternFill('solid', fgColor='DDEBF7'); auto_fill = PatternFill('solid', fgColor='FFF2CC')
+wb = openpyxl.Workbook(); wb.remove(wb.active)
+ws_o, ws_n, ws_po, ws_d = wb.create_sheet('옷'), wb.create_sheet('나염'), wb.create_sheet('상품목록'), wb.create_sheet('원본데이터')
+ws_bc = wb.create_sheet('바코드', 3)
+
+ws_d.append(HEAD + ['박스', '옮김'])
+for r in rows: ws_d.append(r)
+for c in ws_d[1]:
+    c.font = bold; c.alignment = Alignment(horizontal='center')
+    c.fill = auto_fill if c.column >= 7 else hdr_fill
+for row in ws_d.iter_rows(min_row=2):
+    for c in row:
+        c.font = font
+        if c.column == 12 and c.value: c.font = Font(name=F, size=10, color='C00000', bold=True)
+for col, w in zip('ABCDEFGHIJKLMNO', [11,11,11,16,44,9,10,16,9,8,11,28,9,7,7]):
+    ws_d.column_dimensions[col].width = w
+ws_d.freeze_panes = 'A2'; ws_d.auto_filter.ref = f'A1:P{len(rows)+1}'
+if hidden:
+    hs = wb.create_sheet('hiddenSheet'); hs.sheet_state = 'hidden'
+    for v in hidden: hs.append([v])
+
+def cellfmt(c, b=False, fill=None, num=False):
+    c.font = bold if b else font
+    if fill: c.fill = fill
+    if num: c.number_format = '#,##0'
+
+total = sum(r[5] for r in rows)
+# --- 피벗1 '옷': 행=원단>옷>색상, 열=사이즈, 필터=물류센터
+tree = OrderedDict()
+for fab in shared[6]:
+    g = OrderedDict()
+    for gar in shared[8]:
+        cols = [c for c in shared[10] if any(r[6]==fab and r[8]==gar and r[10]==c for r in rows)]
+        if cols: g[gar] = cols
+    if g: tree[fab] = g
+sizes = shared[9]
+def s(fn): return sum(r[5] for r in rows if fn(r))
+ws_o['A1'], ws_o['B1'] = '물류센터', '(모두)'
+ws_o['A3'], ws_o['B3'] = '합계 : 발주수량', '열 레이블'
+ws_o['A4'] = '행 레이블'
+for j, sz in enumerate(sizes): ws_o.cell(4, 2+j, sz)
+ws_o.cell(4, 2+len(sizes), '총합계')
+row_items, r_ = [], 5
+def put_vals(rr, fn, b=False, fill=None):
+    for j, sz in enumerate(sizes):
+        v = s(lambda x: fn(x) and x[9]==sz); c = ws_o.cell(rr, 2+j, v or None); cellfmt(c, b, fill, True)
+    c = ws_o.cell(rr, 2+len(sizes), s(fn) or None); cellfmt(c, True, fill, True)
+fab_fill = PatternFill('solid', fgColor='DDEBF7'); gar_fill = PatternFill('solid', fgColor='F2F2F2')
+for fab, g in tree.items():
+    c = ws_o.cell(r_, 1, fab); cellfmt(c, True, fab_fill)
+    for j in range(len(sizes)+1): ws_o.cell(r_, 2+j).fill = fab_fill
+    row_items.append(f'<i><x v="{idx[6][fab]}"/></i>'); r_ += 1
+    for gar, cols in g.items():
+        c = ws_o.cell(r_, 1, gar); cellfmt(c, True, gar_fill); c.alignment = Alignment(indent=1)
+        put_vals(r_, lambda x, fab=fab, gar=gar: x[6]==fab and x[8]==gar, True, gar_fill)
+        row_items.append(f'<i r="1"><x v="{idx[8][gar]}"/></i>'); r_ += 1
+        for col in cols:
+            c = ws_o.cell(r_, 1, col); cellfmt(c); c.alignment = Alignment(indent=2)
+            put_vals(r_, lambda x, fab=fab, gar=gar, col=col: x[6]==fab and x[8]==gar and x[10]==col)
+            row_items.append(f'<i r="2"><x v="{idx[10][col]}"/></i>'); r_ += 1
+ws_o.cell(r_, 1, '총합계'); put_vals(r_, lambda x: True, True, fab_fill); cellfmt(ws_o.cell(r_,1), True, fab_fill)
+TOT_O = f"'옷'!{openpyxl.utils.get_column_letter(2+len(sizes))}{r_}"
+row_items.append('<i t="grand"><x/></i>')
+last1 = openpyxl.utils.get_column_letter(2+len(sizes))
+ref1 = f'A3:{last1}{r_}'
+for rr in (3, 4):
+    for j in range(len(sizes)+2): cellfmt(ws_o.cell(rr, 1+j), True, fab_fill)
+cellfmt(ws_o['A1'], True); cellfmt(ws_o['B1'])
+ws_o.column_dimensions['A'].width = 18
+for j in range(len(sizes)+1): ws_o.column_dimensions[openpyxl.utils.get_column_letter(2+j)].width = 8
+ws_o.freeze_panes = 'B5'
+
+# --- 피벗2 '나염': 행=나염>색상, 필터=물류센터
+ws_n['A1'], ws_n['B1'] = '물류센터', '(모두)'
+ws_n['A3'], ws_n['B3'] = '행 레이블', '합계 : 발주수량'
+cellfmt(ws_n['A1'], True); cellfmt(ws_n['B1'])
+for c in (ws_n['A3'], ws_n['B3']): cellfmt(c, True, fab_fill)
+row_items2, r_ = [], 4
+for pr in shared[7]:
+    cols = [c for c in shared[10] if any(x[7]==pr and x[10]==c for x in rows)]
+    if not cols: continue
+    cellfmt(ws_n.cell(r_, 1, pr), True, fab_fill); ws_n.cell(r_, 2).fill = fab_fill
+    row_items2.append(f'<i><x v="{idx[7][pr]}"/></i>'); r_ += 1
+    for col in cols:
+        c = ws_n.cell(r_, 1, col); cellfmt(c); c.alignment = Alignment(indent=1)
+        cellfmt(ws_n.cell(r_, 2, s(lambda x: x[7]==pr and x[10]==col)), num=True)
+        row_items2.append(f'<i r="1"><x v="{idx[10][col]}"/></i>'); r_ += 1
+cellfmt(ws_n.cell(r_, 1, '총합계'), True, fab_fill); cellfmt(ws_n.cell(r_, 2, total), True, fab_fill, True)
+TOT_N = f"'나염'!B{r_}"
+row_items2.append('<i t="grand"><x/></i>')
+ref2 = f'A3:B{r_}'
+ws_n.column_dimensions['A'].width = 22; ws_n.column_dimensions['B'].width = 16
+ws_n.freeze_panes = 'A4'
+# ---------- 발주서: 물류센터(발주번호)별 블록, 박스 적재량 기준으로 나누기 ----------
+from collections import OrderedDict as OD
+from openpyxl.styles import Border
+PF, PB = Font(name='나눔고딕', size=12), Side(style='medium')
+T_FONT = Font(name='맑은 고딕', size=11)
+groups = OD()
+# 같은 물류센터 + 같은 입고예정일이면 발주번호가 달라도 한 쉽먼트로 합침 (매뉴얼 12쪽, 사용자 지시 2026-12-08)
+for r in rows: groups.setdefault(ckey(r), []).append(r)
+ctr = Alignment(horizontal='center', vertical='center')
+title_fill, head_fill = PatternFill('solid', fgColor='FFFFCC'), PatternFill('solid', fgColor='C0C0C0')
+box_log = []
+blocks = []
+binfo = {}          # 블록 제목 -> (센터, 배송방식, 센터 안 박스 순번, 파레트-박스 표시)
+cmode = OD()        # 센터 -> (배송방식, 파레트 수)
+def add_blocks(center, tag, mode, boxes):
+    """boxes: [[(row, qty, moved)]] -> blocks. 트럭은 파레트(9박스)마다 -1~-9, -2-1~-2-9 (마장1 방식, 사용자 지시 12/15)"""
+    n = len(boxes)
+    for k, box in enumerate(boxes):
+        p_, j = k // MAX_BOX + 1, k % MAX_BOX + 1
+        if mode == '트럭':
+            title = tag + (f"-{j}" if p_ == 1 else f"-{p_}-{j}"); lab = f"{p_}-{j}"
+        else:
+            title = tag + (f"-{k+1}" if n > 1 else ''); lab = None
+        blocks.append((title, box)); binfo[title] = (center, mode, k + 1, lab)
+for center, items in groups.items():          # center = (센터, 입고일)
+    pos = list(OD.fromkeys(r[0] for r in items))           # 발주번호 (들어온 순서)
+    _od = ORDER_DATE
+    if REG_MODE:
+        _regs = sorted(row_reg[id(r)] for r in items if id(r) in row_reg)
+        if not _regs: raise SystemExit(f'발주등록일시가 없음: {center}')
+        _od = _regs[0]
+    tag = f"{_od}_{center[0]}_" + '_'.join(p[-4:] for p in pos)
+    if EDIT:                                   # 사용자가 고친 '박스' 칸대로 (박스 안은 발주 순서, 옮김 O 줄은 맨 아래)
+        bx = OD()
+        for r in items:
+            for b, q in box_spec[id(r)]: bx.setdefault(b, []).append((r, q, id(r) in moved_mark))
+        mode = '트럭' if any(ship_mark.get(id(r)) == '트럭' for r in items) else '택배'
+        boxes = [[x for x in bx[b] if not x[2]] + [x for x in bx[b] if x[2]] for b in sorted(bx)]   # 옮긴 줄은 맨 아래
+        cmode[center] = (mode, -(-len(boxes) // MAX_BOX) if mode == '트럭' else 0)
+        add_blocks(center, tag, mode, boxes)
+        continue
+    plan = plan_center(items, lambda r: capacity(r[6], r[8], r[9], r[4]), lambda r: truck_capacity(r[6], r[8], r[9], r[4]),
+                       lambda r: capacity(r[6], r[8], r[9], r[4], tight=True))
+    boxes = plan['boxes']                       # [[(row, qty, moved)]]; moved = 옮긴 줄 (하늘색)
+    cmode[center] = (plan['mode'], plan['pallets'])
+    add_blocks(center, tag, '트럭' if plan['mode'] == '트럭' else '택배', boxes)
+    for msg in plan['log']: print(f"  {center[0]} {arr_label(center[1])}: {msg}")
+
+# 택배 입고 한도 (협력사 매뉴얼 9쪽): 입고예정일 기준 한 물류센터 최대 9박스. 발주번호가 달라도 센터 합계로 셈. 트럭은 파레트당 9박스
+cnt = OD()
+for title, _ in blocks:
+    center = binfo[title][0]
+    cnt[center] = cnt.get(center, 0) + 1
+over = {c[0] + ' ' + arr_label(c[1]): n for c, n in cnt.items() if cmode[c][0] != '트럭' and n > MAX_BOX}
+if over:   # 파일은 만들고 점검 시트에 빨간색으로 표시 (박스번호를 고쳐서 다시 만들 수 있게)
+    print('!! 택배 9박스 초과 (회송 위험): ' + ', '.join(f'{c} {n}박스' for c, n in over.items()))
+print('센터별 박스 수 (입고 ' + ARRIVE_ALL + '): ' + ', '.join(f'{c[0]}' + (f' {arr_label(c[1])}' if len(DATES) > 1 else '') + f' {n}' + (f'(트럭 {cmode[c][1]}파레트)' if cmode[c][0] == '트럭' else '') for c, n in cnt.items()))
+
+# 수동 조정 (사용자 지시): 조정.json = [{"from": 블록제목, "to": 블록제목, "barcode": 상품바코드, "qty": 장수}]
+MOVED_FILL = PatternFill('solid', fgColor='BDD7EE')   # 하늘색: 옮긴 줄의 발주번호 칸
+if MOVES:
+    import json
+    bt = {t: b for t, b in blocks}
+    for m in json.load(open(MOVES, encoding='utf8')):
+        src, dst = bt[m['from']], bt[m['to']]
+        i = next(i for i, (r, q, f) in enumerate(src) if r[3] == m['barcode'])
+        r, q, f = src[i]
+        if m['qty'] > q: raise SystemExit(f"옮길 수량이 많음: {m}")
+        if m['qty'] == q: src.pop(i)
+        else: src[i] = (r, q - m['qty'], f)
+        dst.append((r, m['qty'], True))
+cap = lambda r: capacity(r[6], r[8], r[9], r[4])
+cap_t = lambda r: capacity(r[6], r[8], r[9], r[4], tight=True)    # 택배(꽉): 26kg까지
+tcap = lambda r: truck_capacity(r[6], r[8], r[9], r[4])
+for title, box in blocks:
+    _md = cmode[binfo[title][0]][0]
+    cf = tcap if (binfo[title][1] == '트럭' or _md == '택배(트럭기준)') else (cap_t if _md == '택배(꽉)' else cap)   # 9박스 이하로 들어가면 트럭 기준표로 담아 택배 (사용자 12/18)       # 트럭은 26kg 대신 '박스에 다 들어가는지' 기준표
+    box_log.append((title, sum(q for _, q, _ in box), sum(q / cf(r) for r, q, _ in box)))
+
+# ---------- 원본데이터 '박스'·'옮김' 칸: 여기 숫자를 고쳐서 --edit 로 다시 만들 수 있음 ----------
+where_box = defaultdict(list); where_mv = set()
+for title, box in blocks:
+    bno = binfo[title][2]                 # 센터 안 박스 순번 (트럭이면 10번 = 2-1)
+    for r, q, moved in box:
+        where_box[id(r)].append((bno, q))
+        if moved: where_mv.add(id(r))
+edit_fill = PatternFill('solid', fgColor='FCE4D6')
+for i, r in enumerate(rows, start=2):
+    wb_ = where_box[id(r)]
+    v = wb_[0][0] if len(wb_) == 1 else ','.join(f'{b}:{q}' for b, q in wb_)
+    for col, val in ((13, v), (14, 'O' if id(r) in where_mv else None), (15, cmode[ckey(r)][0].split('(')[0])):
+        c = ws_d.cell(i, col, val); c.font = Font(name=F, size=10, bold=True); c.fill = edit_fill
+        c.alignment = Alignment(horizontal='center')
+ws_d.cell(1, 15, '배송')
+for i, r in enumerate(rows, start=2):
+    c = ws_d.cell(i, 16, row_date[id(r)]); c.font = font
+c = ws_d.cell(1, 16, '입고예정일'); c.font = bold; c.fill = hdr_fill; c.alignment = Alignment(horizontal='center')
+ws_d.column_dimensions['P'].width = 11
+for col in (13, 14, 15):
+    c = ws_d.cell(1, col); c.fill = PatternFill('solid', fgColor='F8CBAD'); c.font = bold; c.alignment = Alignment(horizontal='center')
+
+# ---------- 점검 시트: 합계 대조 + 박스 점검 + 줄별 대조 ----------
+from openpyxl.formatting.rule import FormulaRule
+ws_c = wb.create_sheet('점검', 4)
+RED = PatternFill('solid', fgColor='FFC7CE'); RED_F = Font(name=F, size=10, color='9C0006', bold=True)
+def hcell(y, x, v):
+    c = ws_c.cell(y, x, v); c.font = bold; c.fill = hdr_fill; c.alignment = Alignment(horizontal='center'); return c
+def vcell(y, x, v, fmt=None):
+    c = ws_c.cell(y, x, v); c.font = font; c.alignment = Alignment(horizontal='center')
+    if fmt: c.number_format = fmt
+    return c
+ws_c['A1'] = f'{ORDER_DATE} 발주서 점검 (입고 {ARRIVE_ALL})'; ws_c['A1'].font = Font(name=F, size=13, bold=True)
+ws_c['A2'] = '빨간 칸이 있으면 확인하세요. 박스는 원본데이터 시트의 \'박스\' 칸을 고친 뒤 파일을 다시 올려주시면 새로 만들어요.'
+ws_c['A2'].font = Font(name=F, size=9, color='595959')
+# 1) 합계 대조
+y = 4; hcell(y, 1, '1. 합계 대조'); hcell(y, 2, '장수'); hcell(y, 3, '원본과 차이')
+ORIG_SUM = sum(orig_qty.values())
+checks = [('쿠팡 원본', ORIG_SUM), ('옷 피벗 총합계', f'={TOT_O}'), ('나염 피벗 총합계', f'={TOT_N}'),
+          ('상품목록 합계', "=SUMIFS('상품목록'!F:F,'상품목록'!A:A,\"?*\")"),
+          ('바코드 합계', "=SUMIFS('바코드'!D:D,'바코드'!A:A,\"?*\")"),
+          ('원본데이터 합계', f"=SUM('원본데이터'!F2:F{len(rows)+1})")]
+for k, (lab, v) in enumerate(checks):
+    yy = y + 1 + k
+    vcell(yy, 1, lab).alignment = Alignment(horizontal='left'); vcell(yy, 2, v, '#,##0')
+    vcell(yy, 3, f'=B{yy}-$B${y+1}', '#,##0;-#,##0;"OK"')
+ws_c.conditional_formatting.add(f'B{y+1}:C{y+len(checks)}', FormulaRule(formula=[f'$C{y+1}<>0'], fill=RED, font=RED_F))
+# 2) 박스 점검
+y = y + len(checks) + 2
+for x, h in enumerate(['2. 박스 점검 (블록)', '센터', '장수', '적재율', '센터 박스 수', '판정', '배송', '예상 무게(kg)', '무게 모르는 장수'], start=1): hcell(y, x, h)
+ws_c.cell(y + 1, 1, '택배 적재율 = 26kg·테이핑 장수 기준표, 트럭 적재율 = 박스에 다 들어가는 장수 기준표. 100% 넘으면 빨강. 택배는 센터·입고일당 9박스 넘으면 빨강').font = Font(name=F, size=9, color='595959')
+y0 = y + 2
+for k, (title, q, f) in enumerate(box_log):
+    yy = y0 + k; center = binfo[title][0]; md, pl = cmode[center]
+    vcell(yy, 1, title).alignment = Alignment(horizontal='left'); vcell(yy, 2, center[0]); vcell(yy, 3, q, '#,##0')
+    vcell(yy, 4, round(f, 4), '0%'); vcell(yy, 5, cnt[center])
+    truck = md == '트럭'
+    vcell(yy, 6, '확인' if (f > 1 + 1e-9 or (not truck and cnt[center] > MAX_BOX) or (truck and cnt[center] > MAX_BOX * pl)) else 'OK')
+    vcell(yy, 7, f'트럭 {pl}파레트 ({binfo[title][3]})' if truck else md)
+    _bx = dict(blocks)[title]
+    _kn = sum(q * weight_of(r[6], r[8], r[9], r[4]) for r, q, _m in _bx if weight_of(r[6], r[8], r[9], r[4]))
+    _un = sum(q for r, q, _m in _bx if not weight_of(r[6], r[8], r[9], r[4]))
+    vcell(yy, 8, round(_kn, 1), '0.0'); vcell(yy, 9, _un or None, '#,##0')
+y1 = y0 + len(box_log) - 1
+ws_c.conditional_formatting.add(f'D{y0}:D{y1}', FormulaRule(formula=[f'$D{y0}>1'], fill=RED, font=RED_F))
+ws_c.conditional_formatting.add(f'E{y0}:E{y1}', FormulaRule(formula=[f'AND($E{y0}>{MAX_BOX},LEFT($G{y0},2)="택배")'], fill=RED, font=RED_F))
+ws_c.conditional_formatting.add(f'H{y0}:H{y1}', FormulaRule(formula=[f'AND($H{y0}>26,LEFT($G{y0},2)="택배")'], fill=RED, font=RED_F))
+ws_c.conditional_formatting.add(f'F{y0}:F{y1}', FormulaRule(formula=[f'$F{y0}<>"OK"'], fill=RED, font=RED_F))
+# 3) 줄별 대조 (발주번호 + 바코드)
+y = y1 + 2
+for x, h in enumerate(['발주번호', '물류센터', '상품바코드', '원본 수량', '상품목록', '바코드 시트', '상품이름'], start=1): hcell(y, x, h)
+ws_c.cell(y - 1, 1, '3. 줄별 대조 (원본 수량은 쿠팡 원본 값)').font = bold
+name_of = {(r[0], r[3]): (r[1], r[4]) for r in rows}
+for k, key in enumerate(orig_qty):
+    yy = y + 1 + k; po, bc = key
+    vcell(yy, 1, po); vcell(yy, 2, name_of.get(key, ('', ''))[0]); vcell(yy, 3, bc); vcell(yy, 4, orig_qty[key], '#,##0')
+    vcell(yy, 5, f"=SUMIFS('상품목록'!F:F,'상품목록'!A:A,A{yy},'상품목록'!D:D,C{yy})", '#,##0')
+    vcell(yy, 6, f"=SUMIFS('바코드'!D:D,'바코드'!A:A,A{yy},'바코드'!C:C,C{yy})", '#,##0')
+    vcell(yy, 7, name_of.get(key, ('', ''))[1]).alignment = Alignment(horizontal='left')
+y2 = y + len(orig_qty)
+ws_c.conditional_formatting.add(f'D{y+1}:F{y2}', FormulaRule(formula=[f'OR($E{y+1}<>$D{y+1},$F{y+1}<>$D{y+1})'], fill=RED, font=RED_F))
+for col, w in zip('ABCDEFGHI', [30, 11, 16, 10, 12, 11, 40, 14, 16]): ws_c.column_dimensions[col].width = w
+ws_c.freeze_panes = 'A4'
+
+rr = 1
+for title, box in blocks:
+    if True:
+        top = rr
+        ws_po.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=6)
+        c = ws_po.cell(rr, 1, title); c.font = T_FONT; c.alignment = ctr; c.fill = title_fill
+        g = ws_po.cell(rr, 7, arr_label(binfo[title][0][1])); g.font = Font(name='맑은 고딕', size=11, color='FF0000'); g.alignment = ctr
+        ws_po.row_dimensions[rr].height = 17.25
+        rr += 1
+        for j, h in enumerate(['발주번호', '물류센터', '상품번호', '상품바코드', '상품이름', '발주수량']):
+            c = ws_po.cell(rr, 1 + j, h); c.font = PF; c.alignment = ctr; c.fill = head_fill
+        rr += 1; first = rr
+        lab = binfo[title][3]
+        if lab:                                   # 트럭: 첫 상품 줄 G칸에 파레트-박스 번호 (마장1 방식)
+            g2 = ws_po.cell(rr, 7, lab); g2.font = Font(name='맑은 고딕', size=11, bold=True); g2.alignment = ctr
+        for r, q, moved in box:
+            vals = [r[0], r[1], r[2], r[3], display_name(r[4], r[6], r[8]), q]
+            for j, v in enumerate(vals):
+                c = ws_po.cell(rr, 1 + j, v); c.font = PF; c.alignment = ctr
+            e = ws_po.cell(rr, 5)
+            col = fill_color(r[4], r[6], r[8])
+            if col: e.fill = PatternFill('solid', fgColor=col)
+            if '무지' in r[4].split(): e.font = Font(name='나눔고딕', size=12, color='FF0000')
+            if moved: ws_po.cell(rr, 1).fill = MOVED_FILL
+            rr += 1
+        if len(box) > 1:
+            c = ws_po.cell(rr, 6, f'=SUM(F{first}:F{rr-1})'); c.font = PF; c.alignment = ctr
+            for j in range(1, 6): ws_po.cell(rr, j).font = PF
+            rr += 1
+        bottom = rr - 1
+        for y in range(top, bottom + 1):          # 얇은 테두리 + 블록 바깥 굵은 테두리
+            for x in range(1, 7):
+                ws_po.cell(y, x).border = Border(left=PB if x == 1 else thin_k, right=PB if x == 6 else thin_k,
+                                                 top=PB if y == top else thin_k, bottom=PB if y == bottom else thin_k)
+for col, w in zip('ABCDEFG', [13.2, 10.5, 11.9, 18.9, 32.2, 9.2, 10.5]):
+    ws_po.column_dimensions[col].width = w
+
+# ---------- 바코드 시트: 발주서와 같은 블록, 바코드 프로그램 업로드용 ----------
+BF = lambda **k: Font(name='나눔고딕', size=8, **k)
+rr = 1
+for title, box in blocks:
+    top = rr
+    ws_bc.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=4)
+    c = ws_bc.cell(rr, 1, title); c.font = Font(name='맑은 고딕', size=8); c.alignment = ctr; c.fill = title_fill
+    g = ws_bc.cell(rr, 5, arr_label(binfo[title][0][1])); g.font = Font(name='맑은 고딕', size=8, color='FF0000'); g.alignment = ctr
+    rr += 1
+    for j, h in enumerate(['발주번호', '상품이름', '상품바코드', '발주수량']):
+        c = ws_bc.cell(rr, 1 + j, h); c.font = BF(); c.alignment = ctr; c.fill = head_fill
+    rr += 1; first = rr
+    for r, q, moved in box:
+        for j, v in enumerate([r[0], barcode_name(r[4]), r[3], q]):
+            c = ws_bc.cell(rr, 1 + j, v); c.font = BF(); c.alignment = ctr
+        b = ws_bc.cell(rr, 2)
+        col = fill_color(r[4], r[6], r[8])
+        if col: b.fill = PatternFill('solid', fgColor=col)
+        if '무지' in r[4].split(): b.font = BF(color='FF0000')
+        if moved: ws_bc.cell(rr, 1).fill = MOVED_FILL
+        rr += 1
+    if len(box) > 1:
+        c = ws_bc.cell(rr, 4, f'=SUM(D{first}:D{rr-1})'); c.font = BF(); c.alignment = ctr
+        rr += 1
+    bottom = rr - 1
+    for y in range(top, bottom + 1):
+        for x in range(1, 5):
+            ws_bc.cell(y, x).border = Border(left=PB if x == 1 else thin_k, right=PB if x == 4 else thin_k,
+                                             top=PB if y == top else thin_k, bottom=PB if y == bottom else thin_k)
+for col, w in zip('ABCDE', [9.4, 26.2, 13.1, 6.5, 7.1]):
+    ws_bc.column_dimensions[col].width = w
+
+tmp = tempfile.mkdtemp(); base = os.path.join(tmp, 'base.xlsx'); wb.save(base)
+
+# ---------- 피벗 XML ----------
+N = len(rows)
+def cache_field(f):
+    name = HEAD[f]
+    if f in AXIS:
+        items = ''.join(f'<s v="{escape(v, {chr(34):"&quot;"})}"/>' for v in shared[f])
+        return f'<cacheField name="{name}" numFmtId="0"><sharedItems count="{len(shared[f])}">{items}</sharedItems></cacheField>'
+    if f == 5:
+        q = [r[5] for r in rows]
+        return (f'<cacheField name="{name}" numFmtId="0"><sharedItems containsSemiMixedTypes="0" containsString="0" '
+                f'containsNumber="1" containsInteger="1" minValue="{min(q)}" maxValue="{max(q)}"/></cacheField>')
+    blank = any(r[f] == '' for r in rows)
+    return f'<cacheField name="{name}" numFmtId="0"><sharedItems{" containsBlank=\"1\"" if blank else ""}/></cacheField>'
+NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+cdef = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheDefinition {NS} r:id="rId1" '
+        f'refreshOnLoad="1" refreshedBy="Claude" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="{N}">'
+        f'<cacheSource type="worksheet"><worksheetSource ref="A1:L{N+1}" sheet="원본데이터"/></cacheSource>'
+        f'<cacheFields count="12">{"".join(cache_field(f) for f in range(12))}</cacheFields></pivotCacheDefinition>')
+def rec_val(r, f):
+    if f in AXIS: return f'<x v="{idx[f][r[f]]}"/>'
+    if f == 5: return f'<n v="{r[5]}"/>'
+    return '<m/>' if r[f] == '' else f'<s v="{escape(r[f], {chr(34):"&quot;"})}"/>'
+crec = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheRecords {NS} count="{N}">'
+        + ''.join('<r>' + ''.join(rec_val(r, f) for f in range(12)) + '</r>' for r in rows) + '</pivotCacheRecords>')
+
+def pfield(f, axis_map, sub0=()):
+    if f == 5: return '<pivotField dataField="1" showAll="0"/>'
+    if f not in axis_map: return '<pivotField showAll="0"/>'
+    items = ''.join(f'<item x="{i}"/>' for i in range(len(shared[f])))
+    if f in sub0:
+        return f'<pivotField axis="{axis_map[f]}" showAll="0" defaultSubtotal="0"><items count="{len(shared[f])}">{items}</items></pivotField>'
+    return f'<pivotField axis="{axis_map[f]}" showAll="0"><items count="{len(shared[f])+1}">{items}<item t="default"/></items></pivotField>'
+
+STYLE = '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>'
+def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci):
+    return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotTableDefinition {NS} name="{name}" cacheId="1" '
+            'applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" '
+            'applyWidthHeightFormats="1" dataCaption="값" grandTotalCaption="총합계" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1" '
+            'itemPrintTitles="1" createdVersion="6" indent="0" outline="1" outlineData="1" multipleFieldFilters="0" rowHeaderCaption="행 레이블" colHeaderCaption="열 레이블">'
+            f'<location ref="{ref}" firstHeaderRow="1" firstDataRow="{fdr}" firstDataCol="1" rowPageCount="1" colPageCount="1"/>'
+            f'<pivotFields count="12">{fields_xml}</pivotFields>'
+            f'<rowFields count="{len(rowf)}">{"".join(f"<field x=\"{x}\"/>" for x in rowf)}</rowFields>'
+            f'<rowItems count="{len(ri)}">{"".join(ri)}</rowItems>'
+            + (f'<colFields count="{len(colf)}">{"".join(f"<field x=\"{x}\"/>" for x in colf)}</colFields>' if colf else '')
+            + f'<colItems count="{len(ci)}">{"".join(ci)}</colItems>'
+            '<pageFields count="1"><pageField fld="1" hier="-1"/></pageFields>'
+            '<dataFields count="1"><dataField name="합계 : 발주수량" fld="5" baseField="0" baseItem="0" numFmtId="3"/></dataFields>'
+            f'{STYLE}</pivotTableDefinition>')
+am1 = {1: 'axisPage', 6: 'axisRow', 8: 'axisRow', 10: 'axisRow', 9: 'axisCol'}
+pt1 = ptable('피벗 테이블1', ref1, 2, ''.join(pfield(f, am1, sub0=(6,)) for f in range(12)), [6, 8, 10], row_items,
+             [9], [f'<i><x v="{idx[9][sz]}"/></i>' for sz in sizes] + ['<i t="grand"><x/></i>'])
+am2 = {1: 'axisPage', 7: 'axisRow', 10: 'axisRow'}
+pt2 = ptable('피벗 테이블2', ref2, 1, ''.join(pfield(f, am2, sub0=(7,)) for f in range(12)), [7, 10], row_items2, [], ['<i/>'])
+
+# ---------- zip 재조립 ----------
+z = zipfile.ZipFile(base); files = {n: z.read(n) for n in z.namelist()}; z.close()
+RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+files['xl/pivotCache/pivotCacheDefinition1.xml'] = cdef.encode()
+files['xl/pivotCache/pivotCacheRecords1.xml'] = crec.encode()
+files['xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels'] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    f'<Relationship Id="rId1" Type="{RT}/pivotCacheRecords" Target="pivotCacheRecords1.xml"/></Relationships>').encode()
+for i, pt in ((1, pt1), (2, pt2)):
+    files[f'xl/pivotTables/pivotTable{i}.xml'] = pt.encode()
+    files[f'xl/pivotTables/_rels/pivotTable{i}.xml.rels'] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="{RT}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>').encode()
+    sr = f'xl/worksheets/_rels/sheet{i}.xml.rels'
+    rel = f'<Relationship Id="rIdPT{i}" Type="{RT}/pivotTable" Target="../pivotTables/pivotTable{i}.xml"/>'
+    if sr in files: files[sr] = files[sr].replace(b'</Relationships>', rel.encode() + b'</Relationships>')
+    else: files[sr] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rel}</Relationships>').encode()
+files['xl/_rels/workbook.xml.rels'] = files['xl/_rels/workbook.xml.rels'].replace(b'</Relationships>',
+    f'<Relationship Id="rIdPC1" Type="{RT}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>'.encode())
+wx = files['xl/workbook.xml'].decode()
+pc = '<pivotCaches><pivotCache cacheId="1" r:id="rIdPC1"/></pivotCaches>'
+pc = pc.replace('<pivotCache ', f'<pivotCache xmlns:r="{RT}" ')
+wx = re.sub(r'(<calcPr[^>]*/>)', lambda m: m.group(1) + pc, wx, count=1) if '<calcPr' in wx else wx.replace('</sheets>', '</sheets>' + pc)
+files['xl/workbook.xml'] = wx.encode()
+ct = files['[Content_Types].xml'].decode()
+M = 'application/vnd.openxmlformats-officedocument.spreadsheetml'
+ct = ct.replace('</Types>',
+    f'<Override PartName="/xl/pivotCache/pivotCacheDefinition1.xml" ContentType="{M}.pivotCacheDefinition+xml"/>'
+    f'<Override PartName="/xl/pivotCache/pivotCacheRecords1.xml" ContentType="{M}.pivotCacheRecords+xml"/>'
+    f'<Override PartName="/xl/pivotTables/pivotTable1.xml" ContentType="{M}.pivotTable+xml"/>'
+    f'<Override PartName="/xl/pivotTables/pivotTable2.xml" ContentType="{M}.pivotTable+xml"/></Types>')
+files['[Content_Types].xml'] = ct.encode()
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zo:
+    order = ['[Content_Types].xml'] + [n for n in files if n != '[Content_Types].xml']
+    for n in order: zo.writestr(n, files[n])
+shutil.rmtree(tmp)
+flags = [(r[4], r[11]) for r in rows if r[11]]
+for t, q, f in box_log: print(f'  {t:<26}{q:>4}장  박스 적재 {f*100:5.1f}%')
+print(f'행 {N}개, 총 발주수량 {total}, 확인필요 {len(flags)}건')
+for f in flags: print('  -', f[0], '|', f[1])
+
+# ---------- 바코드 업로드용 파일 (사용자 예시 '쿠팡_바코드_예시.xls' 양식 그대로, barcode_xls.py) ----------
+from barcode_xls import write_barcode_file
+BARCODE_OUT = write_barcode_file(blocks, (out[:-5] if out.endswith('.xlsx') else out) + '_바코드.xls', fill_color, barcode_name)
+print('바코드 파일:', BARCODE_OUT)
