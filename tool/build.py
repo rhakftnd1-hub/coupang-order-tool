@@ -630,6 +630,17 @@ def pfield(f, axis_map, sub0=()):
     return f'<pivotField axis="{axis_map[f]}" showAll="0"><items count="{len(shared[f])+1}">{items}<item t="default"/></items></pivotField>'
 
 STYLE = '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>'
+def pformats(fields):
+    """피벗 테두리 서식. 전체(all)만 주면 엑셀이 행 레이블(색상)에만 선을 남겨서 (사용자 12/18: 사이즈 칸 선 없음)
+    값 칸, 머리글, 각 행·열 항목, 총합계 행·열을 하나씩 따로 지정함"""
+    A = ['<pivotArea type="all" dataOnly="0" outline="0" fieldPosition="0"/>',
+         '<pivotArea outline="0" collapsedLevelsAreSubtotals="1" fieldPosition="0"/>',                 # 값 칸 전체
+         '<pivotArea type="origin" dataOnly="0" labelOnly="1" outline="0" fieldPosition="0"/>',        # 왼쪽 위 머리글
+         '<pivotArea type="topRight" dataOnly="0" labelOnly="1" outline="0" fieldPosition="0"/>',
+         '<pivotArea dataOnly="0" labelOnly="1" grandRow="1" outline="0" fieldPosition="0"/>',          # 총합계 행
+         '<pivotArea dataOnly="0" labelOnly="1" grandCol="1" outline="0" fieldPosition="0"/>']          # 총합계 열
+    A += [f'<pivotArea dataOnly="0" labelOnly="1" fieldPosition="0"><references count="1"><reference field="{f}" count="0"/></references></pivotArea>' for f in fields]
+    return f'<formats count="{len(A)}">' + ''.join(f'<format dxfId="{GRID_DXF}">{a}</format>' for a in A) + '</formats>'
 def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci):
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotTableDefinition {NS} name="{name}" cacheId="1" '
             'applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" '
@@ -643,8 +654,8 @@ def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci):
             + f'<colItems count="{len(ci)}">{"".join(ci)}</colItems>'
             '<pageFields count="1"><pageField fld="1" hier="-1"/></pageFields>'
             '<dataFields count="1"><dataField name="합계 : 발주수량" fld="5" baseField="0" baseItem="0" numFmtId="3"/></dataFields>'
-            f'<formats count="1"><format dxfId="{GRID_DXF}"><pivotArea type="all" dataOnly="0" outline="0" fieldPosition="0"/></format></formats>'
-            f'{STYLE}</pivotTableDefinition>')
+            + pformats(rowf + colf)
+            + f'{STYLE}</pivotTableDefinition>')
 am1 = {1: 'axisPage', 6: 'axisRow', 8: 'axisRow', 10: 'axisRow', 9: 'axisCol'}
 pt1 = ptable('피벗 테이블1', ref1, 2, ''.join(pfield(f, am1, sub0=(6,)) for f in range(12)), [6, 8, 10], row_items,
              [9], [f'<i><x v="{idx[9][sz]}"/></i>' for sz in sizes] + ['<i t="grand"><x/></i>'])
