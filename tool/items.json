@@ -1,3 +1,22 @@
 {
-  "items": []
+ "items": [
+  {
+   "name": "카라티",
+   "keyword": "카라티셔츠",
+   "box": {
+    "기본": 60
+   },
+   "truck": 60,
+   "weight": {},
+   "volume": 0,
+   "rename": [
+    [
+     "카라티셔츠",
+     "카라티"
+    ]
+   ],
+   "color": "FBB1FB",
+   "added": "2026-12-19"
+  }
+ ]
 }
