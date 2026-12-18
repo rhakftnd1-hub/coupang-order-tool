@@ -37,7 +37,7 @@ def _capacity_table(fab, gar, size, name):
     if fab == '기모H': return {'S': 33, 'M': 33, 'L': 33, 'XL': 32, '2XL': 32, '3XL': 30, '4XL': 30}.get(size, 30)
     if '반집업' in name or '트랙' in name: return 45 if size in BIG else 50      # 3M과 같음
     if '컴포트' in name or '솔트워싱' in name: return 33 if gar == '후드' else 35   # 부피로는 맨투맨 35·후드 33장 닫힘, 무게는 무게표로 따로 (사용자 12/18)
-    if gar == '스웻팬츠': return 40
+    if gar == '스웻팬츠': return 35                                                 # 사이드패널·와이드원턱 (사용자 12/18: 40 -> 35, 부피 커서 닫힘 애매)
     if '데님' in name or '청바지' in name: return 30                              # 데님 (사용자 기준 2026-12-08)
     if fab == '쭈리': return 45 if size in BIG else 50                            # 3M과 같은 무게
     if gar == '맨투맨' and fab in ('3M', None, '(미분류)'): return 43 if size in ('3XL', '4XL', '5XL') else 50   # 2XL까지 50, 3·4XL 43 (사용자 12/18)
