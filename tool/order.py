@@ -322,7 +322,8 @@ def display_name(name, fab, gar):
     """사용자 발주서처럼 짧게 (2026-12-08): '엘라모'·'남녀공용'·'쭈리'·'오버핏'·'SW' 빼기,
     후드티->후드, 반팔티셔츠->반팔, 영어 색상->한글, 솔트워싱은 '컴포트'도 뺌,
     3M/3H/기모M/기모H는 맨투맨·후드 단어 생략"""
-    t = (' ' + name + ' ').replace(' 사이드 패널 와이드 원턱 ', ' 사이드 패널 ').split()
+    t = (' ' + name + ' ').replace(' 사이드 패널 와이드 원턱 ', ' 사이드 패널 ')
+    t = t.replace(' 남성 워싱 와이드 밴딩 데님 팬츠 ', ' 남성 워싱 와이드 팬츠 ').split()    # 사용자 12/18
     t = [w for w in t if w not in ('엘라모', '남녀공용', '쭈리', '오버핏', 'SW')]
     t = [{'후드티': '후드', '반팔티셔츠': '반팔'}.get(w, EN_COLOR.get(w, w)) for w in t]
     if '솔트워싱' in t: t = [w for w in t if w != '컴포트']
@@ -349,6 +350,8 @@ def fill_color(name, fab, gar):
     if fab == '기모H': return _tint(ACC6, 0.4)
     if fab == '쭈리' or '쭈리' in name or '컴포트' in name or '솔트워싱' in name:
         salt = '솔트워싱' in name
+        if gar == '맨투맨' and not salt and '컴포트' in name and '무지' in name.split():
+            return 'BFE6E3'                     # 컴포트 무지 맨투맨: 연청록 (사용자 12/18: 연하게, 다른 상품과 다른 색)
         base = DK2 if gar == '맨투맨' else ACC2
         return _tint(base, 0.8 if salt else 0.4)
     if '반집업' in name or '트랙' in name: return None
@@ -362,7 +365,7 @@ def barcode_name(name):
     맨투맨·후드 단어는 남김 (바코드 샘플 기준)"""
     s = ' ' + name + ' '
     s = s.replace(' 사이드 패널 와이드 원턱 ', ' 사이드패널 ').replace(' 여성 옆핀턱 와이드 데님 ', ' 옆핀턱 데님 ')
-    s = s.replace(' 남성 워싱 와이드 밴딩 데님 ', ' 남성 워싱 데님 ')
+    s = s.replace(' 남성 워싱 와이드 밴딩 데님 팬츠 ', ' 남성 워싱 와이드 팬츠 ').replace(' 남성 워싱 와이드 밴딩 데님 ', ' 남성 워싱 와이드 팬츠 ')   # 사용자 12/18
     t = [w for w in s.split() if w not in ('엘라모', '쭈리')]
     if '솔트워싱' in t: t = [w for w in t if w != '컴포트']
     t = ['후드' if w == '후드티' else w for w in t]     # 후드티 -> 후드 (사용자 12/18, 바코드 글자가 길면 잘려서)
