@@ -398,6 +398,7 @@ for col in (13, 14, 15):
 
 # ---------- 점검 시트: 합계 대조 + 박스 점검 + 줄별 대조 ----------
 from openpyxl.formatting.rule import FormulaRule
+CACHE = defaultdict(dict)      # 시트 -> {칸: 값}. 수식 칸에 미리 계산값을 넣어 엑셀 없이 미리보기에서도 숫자가 보이게
 ws_c = wb.create_sheet('점검', 4)
 RED = PatternFill('solid', fgColor='FFC7CE'); RED_F = Font(name=F, size=10, color='9C0006', bold=True)
 def hcell(y, x, v):
@@ -409,17 +410,55 @@ def vcell(y, x, v, fmt=None):
 ws_c['A1'] = f'{ORDER_DATE} 발주서 점검 (입고 {ARRIVE_ALL})'; ws_c['A1'].font = Font(name=F, size=13, bold=True)
 ws_c['A2'] = '빨간 칸이 있으면 확인하세요. 박스는 원본데이터 시트의 \'박스\' 칸을 고친 뒤 파일을 다시 올려주시면 새로 만들어요.'
 ws_c['A2'].font = Font(name=F, size=9, color='595959')
+# 판정 미리 계산 (블록별 -> 센터별 요약에 씀)
+_blk = dict(blocks); bad_of = {}; kg_of = {}; unk_of = {}
+for title, q, f in box_log:
+    center = binfo[title][0]; md, pl = cmode[center]; truck = md == '트럭'
+    _bx = _blk[title]
+    kg_of[title] = sum(q_ * weight_of(r[6], r[8], r[9], r[4]) for r, q_, _m in _bx if weight_of(r[6], r[8], r[9], r[4]))
+    unk_of[title] = sum(q_ for r, q_, _m in _bx if not weight_of(r[6], r[8], r[9], r[4]))
+    _bad = []
+    if f > 1 + 1e-9: _bad.append('적재율 초과')
+    if not truck and cnt[center] > MAX_BOX: _bad.append('택배 9박스 초과')
+    if truck and cnt[center] > MAX_BOX * pl: _bad.append('파레트 초과')
+    if not truck and kg_of[title] > 26 + 1e-9: _bad.append('택배 26kg 초과')
+    bad_of[title] = _bad
+flags = [(r[4], r[11]) for r in rows if r[11]]
+# 0) 요약 (센터·입고일별 한 줄, 경고는 센터 단위로 한 번만)
+y = 4
+for x, h in enumerate(['0. 요약 — 물류센터', '입고일', '장수', '박스 수', '파레트', '판정', '배송'], start=1): hcell(y, x, h)
+OKF = PatternFill('solid', fgColor='E2EFDA'); OK_F = Font(name=F, size=10, color='375623', bold=True)
+n_warn = 0
+for c_ in cnt:
+    y += 1; md, pl = cmode[c_]
+    probs = list(OD.fromkeys(b for t in _blk if binfo[t][0] == c_ for b in bad_of[t]))
+    n_warn += bool(probs)
+    vcell(y, 1, c_[0]).alignment = Alignment(horizontal='left'); vcell(y, 2, arr_label(c_[1]))
+    vcell(y, 3, sum(r[5] for r in groups[c_]), '#,##0'); vcell(y, 4, cnt[c_]); vcell(y, 5, pl or None)
+    j = vcell(y, 6, ', '.join(probs) if probs else 'OK')
+    j.fill, j.font = (RED, RED_F) if probs else (OKF, OK_F)
+    vcell(y, 7, f'트럭 {pl}파레트' if md == '트럭' else md)
+y += 1
+vcell(y, 1, '합계').font = bold; vcell(y, 3, sum(r[5] for r in rows), '#,##0').font = bold
+vcell(y, 4, len(blocks)).font = bold
+j = vcell(y, 6, f'경고 {n_warn}곳' if n_warn else 'OK'); j.fill, j.font = (RED, RED_F) if n_warn else (OKF, OK_F)
+j = vcell(y, 7, f'상품 확인필요 {len(flags)}건 (원본데이터 L칸)' if flags else '상품 확인필요 없음')
+if flags: j.fill, j.font = RED, RED_F
 # 1) 합계 대조
-y = 4; hcell(y, 1, '1. 합계 대조'); hcell(y, 2, '장수'); hcell(y, 3, '원본과 차이')
+y += 2; hcell(y, 1, '1. 합계 대조'); hcell(y, 2, '장수'); hcell(y, 3, '원본과 차이')
 ORIG_SUM = sum(orig_qty.values())
 checks = [('쿠팡 원본', ORIG_SUM), ('옷 피벗 총합계', f'={TOT_O}'), ('나염 피벗 총합계', f'={TOT_N}'),
           ('상품목록 합계', "=SUMIFS('상품목록'!F:F,'상품목록'!A:A,\"?*\")"),
           ('바코드 합계', "=SUMIFS('바코드'!D:D,'바코드'!A:A,\"?*\")"),
           ('원본데이터 합계', f"=SUM('원본데이터'!F2:F{len(rows)+1})")]
+_blk_sum = sum(q for _, b in blocks for _, q, _ in b)
+_calc = [ORIG_SUM, total, total, _blk_sum, _blk_sum, total]          # 각 수식이 나와야 할 값 (데이터에서 직접 셈)
 for k, (lab, v) in enumerate(checks):
     yy = y + 1 + k
     vcell(yy, 1, lab).alignment = Alignment(horizontal='left'); vcell(yy, 2, v, '#,##0')
     vcell(yy, 3, f'=B{yy}-$B${y+1}', '#,##0;-#,##0;"OK"')
+    if k: CACHE['점검'][f'B{yy}'] = _calc[k]
+    CACHE['점검'][f'C{yy}'] = _calc[k] - ORIG_SUM
 ws_c.conditional_formatting.add(f'B{y+1}:C{y+len(checks)}', FormulaRule(formula=[f'$C{y+1}<>0'], fill=RED, font=RED_F))
 # 2) 박스 점검
 y = y + len(checks) + 2
@@ -431,14 +470,7 @@ for k, (title, q, f) in enumerate(box_log):
     vcell(yy, 1, title).alignment = Alignment(horizontal='left'); vcell(yy, 2, center[0]); vcell(yy, 3, q, '#,##0')
     vcell(yy, 4, round(f, 4), '0%'); vcell(yy, 5, cnt[center])
     truck = md == '트럭'
-    _bx = dict(blocks)[title]
-    _kn = sum(q * weight_of(r[6], r[8], r[9], r[4]) for r, q, _m in _bx if weight_of(r[6], r[8], r[9], r[4]))
-    _un = sum(q for r, q, _m in _bx if not weight_of(r[6], r[8], r[9], r[4]))
-    _bad = []
-    if f > 1 + 1e-9: _bad.append('적재율 초과')
-    if not truck and cnt[center] > MAX_BOX: _bad.append('택배 9박스 초과')
-    if truck and cnt[center] > MAX_BOX * pl: _bad.append('파레트 초과')
-    if not truck and _kn > 26 + 1e-9: _bad.append('택배 26kg 초과')
+    _kn, _un, _bad = kg_of[title], unk_of[title], bad_of[title]
     vcell(yy, 6, ', '.join(_bad) if _bad else 'OK')
     vcell(yy, 7, f'트럭 {pl}파레트 ({binfo[title][3]})' if truck else md)
     vcell(yy, 8, round(_kn, 2), '0.00'); vcell(yy, 9, _un or None, '#,##0')
@@ -452,11 +484,15 @@ y = y1 + 2
 for x, h in enumerate(['발주번호', '물류센터', '상품바코드', '원본 수량', '상품목록', '바코드 시트', '상품이름'], start=1): hcell(y, x, h)
 ws_c.cell(y - 1, 1, '3. 줄별 대조 (원본 수량은 쿠팡 원본 값)').font = bold
 name_of = {(r[0], r[3]): (r[1], r[4]) for r in rows}
+_line = defaultdict(int)
+for _, b in blocks:
+    for r, q, _m in b: _line[(r[0], r[3])] += q
 for k, key in enumerate(orig_qty):
     yy = y + 1 + k; po, bc = key
     vcell(yy, 1, po); vcell(yy, 2, name_of.get(key, ('', ''))[0]); vcell(yy, 3, bc); vcell(yy, 4, orig_qty[key], '#,##0')
     vcell(yy, 5, f"=SUMIFS('상품목록'!F:F,'상품목록'!A:A,A{yy},'상품목록'!D:D,C{yy})", '#,##0')
     vcell(yy, 6, f"=SUMIFS('바코드'!D:D,'바코드'!A:A,A{yy},'바코드'!C:C,C{yy})", '#,##0')
+    CACHE['점검'][f'E{yy}'] = CACHE['점검'][f'F{yy}'] = _line[key]
     vcell(yy, 7, name_of.get(key, ('', ''))[1]).alignment = Alignment(horizontal='left')
 y2 = y + len(orig_qty)
 ws_c.conditional_formatting.add(f'D{y+1}:F{y2}', FormulaRule(formula=[f'OR($E{y+1}<>$D{y+1},$F{y+1}<>$D{y+1})'], fill=RED, font=RED_F))
@@ -490,6 +526,7 @@ for title, box in blocks:
             rr += 1
         if len(box) > 1:
             c = ws_po.cell(rr, 6, f'=SUM(F{first}:F{rr-1})'); c.font = PF; c.alignment = ctr
+            CACHE['상품목록'][f'F{rr}'] = sum(q for _, q, _ in box)
             for j in range(1, 6): ws_po.cell(rr, j).font = PF
             rr += 1
         bottom = rr - 1
@@ -523,6 +560,7 @@ for title, box in blocks:
         rr += 1
     if len(box) > 1:
         c = ws_bc.cell(rr, 4, f'=SUM(D{first}:D{rr-1})'); c.font = BF(); c.alignment = ctr
+        CACHE['바코드'][f'D{rr}'] = sum(q for _, q, _ in box)
         rr += 1
     bottom = rr - 1
     for y in range(top, bottom + 1):
@@ -610,6 +648,21 @@ pc = '<pivotCaches><pivotCache cacheId="1" r:id="rIdPC1"/></pivotCaches>'
 pc = pc.replace('<pivotCache ', f'<pivotCache xmlns:r="{RT}" ')
 wx = re.sub(r'(<calcPr[^>]*/>)', lambda m: m.group(1) + pc, wx, count=1) if '<calcPr' in wx else wx.replace('</sheets>', '</sheets>' + pc)
 files['xl/workbook.xml'] = wx.encode()
+# 수식 칸에 계산값 채우기 (<v></v> -> <v>값</v>). 엑셀은 열 때 다시 계산함 (fullCalcOnLoad)
+_rels = dict(re.findall(r'Id="([^"]+)"[^>]*Target="([^"]+)"', files['xl/_rels/workbook.xml.rels'].decode()))
+_rels.update({a: b for b, a in re.findall(r'Target="([^"]+)"[^>]*Id="([^"]+)"', files['xl/_rels/workbook.xml.rels'].decode())})
+for _nm, _rid in re.findall(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', wx):
+    if _nm not in CACHE: continue
+    _fp = 'xl/' + _rels[_rid].lstrip('/').replace('xl/', '', 1)
+    _x = files[_fp].decode(); _miss = set(CACHE[_nm])
+    def _fillv2(m):
+        ref = m.group(2)
+        if ref not in CACHE[_nm]: return m.group(0)
+        _miss.discard(ref)
+        return m.group(1) + f'<v>{CACHE[_nm][ref]}</v></c>'
+    _x = re.sub(r'(<c r="([A-Z]+[0-9]+)"[^>]*><f>[^<]*</f>)(?:<v></v>|<v ?/>)?</c>', lambda m: _fillv2(m), _x)
+    if _miss: raise SystemExit(f'계산값을 넣을 수식 칸을 못 찾음: {_nm} {sorted(_miss)[:5]}')
+    files[_fp] = _x.encode()
 ct = files['[Content_Types].xml'].decode()
 M = 'application/vnd.openxmlformats-officedocument.spreadsheetml'
 ct = ct.replace('</Types>',
@@ -622,7 +675,6 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zo:
     order = ['[Content_Types].xml'] + [n for n in files if n != '[Content_Types].xml']
     for n in order: zo.writestr(n, files[n])
 shutil.rmtree(tmp)
-flags = [(r[4], r[11]) for r in rows if r[11]]
 for t, q, f in box_log: print(f'  {t:<26}{q:>4}장  박스 적재 {f*100:5.1f}%')
 print(f'행 {N}개, 총 발주수량 {total}, 확인필요 {len(flags)}건')
 for f in flags: print('  -', f[0], '|', f[1])
