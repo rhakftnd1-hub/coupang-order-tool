@@ -164,6 +164,15 @@ for src in ([] if EDIT else srcs):
         orig_qty[key] = qty
 def arr_label(d): return f'{d[4:6]}/{d[6:8]}' if len(d) == 8 and d.isdigit() else ARRIVE
 DATES = list(OrderedDict.fromkeys(row_date[id(r)] for r in rows))
+# 입고예정일이 2개 이상이면 날짜 칸을 날짜마다 다른 색으로 (사용자 12/18). 상품 칸 색과 겹치지 않는 색, 빠른 날짜부터
+DATE_COLORS = ['FF9999', '66CCCC', 'CC99FF', 'C9A27E', '99CC00', 'FF99CC', 'A6A6A6', 'FFCC00', '5B9BD5', 'F4B183', '70AD47', 'FFE699']
+DATE_FILL = {d: PatternFill('solid', fgColor=DATE_COLORS[k % len(DATE_COLORS)])
+             for k, d in enumerate(sorted(DATES))} if len(DATES) > 1 else {}
+def paint_date(c, d):
+    """날짜 칸 색칠 (입고일이 여러 개일 때만). 색 위에서 잘 보이게 글자는 검정 굵게"""
+    if d in DATE_FILL:
+        c.fill = DATE_FILL[d]; c.font = Font(name=c.font.name, size=c.font.sz, bold=True, color='000000')
+    return c
 ARRIVE_ALL = ', '.join(arr_label(d) for d in DATES) if len(DATES) > 1 else ARRIVE
 ckey = lambda r: (r[1], row_date[id(r)])     # 같은 센터라도 입고일이 다르면 다른 쉽먼트
 # 블록 순서: 파일 순서대로 (추가발주 파일은 기존 블록 뒤에 붙음), 파일 안에서는 쿠팡 원본 순서
@@ -393,7 +402,7 @@ for i, r in enumerate(rows, start=2):
         c.alignment = Alignment(horizontal='center')
 ws_d.cell(1, 15, '배송')
 for i, r in enumerate(rows, start=2):
-    c = ws_d.cell(i, 16, row_date[id(r)]); c.font = font
+    c = ws_d.cell(i, 16, row_date[id(r)]); c.font = font; paint_date(c, row_date[id(r)])
 c = ws_d.cell(1, 16, '입고예정일'); c.font = bold; c.fill = hdr_fill; c.alignment = Alignment(horizontal='center')
 ws_d.column_dimensions['P'].width = 11
 for i, r in enumerate(rows, start=2):
@@ -441,7 +450,7 @@ for c_ in cnt:
     y += 1; md, pl = cmode[c_]
     probs = list(OD.fromkeys(b for t in _blk if binfo[t][0] == c_ for b in bad_of[t]))
     n_warn += bool(probs)
-    vcell(y, 1, c_[0]).alignment = Alignment(horizontal='left'); vcell(y, 2, arr_label(c_[1]))
+    vcell(y, 1, c_[0]).alignment = Alignment(horizontal='left'); paint_date(vcell(y, 2, arr_label(c_[1])), c_[1])
     vcell(y, 3, sum(r[5] for r in groups[c_]), '#,##0'); vcell(y, 4, cnt[c_]); vcell(y, 5, pl or None)
     j = vcell(y, 6, ', '.join(probs) if probs else 'OK')
     j.fill, j.font = (RED, RED_F) if probs else (OKF, OK_F)
@@ -514,6 +523,7 @@ for title, box in blocks:
         ws_po.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=6)
         c = ws_po.cell(rr, 1, title); c.font = T_FONT; c.alignment = ctr; c.fill = title_fill
         g = ws_po.cell(rr, 7, arr_label(binfo[title][0][1])); g.font = Font(name='맑은 고딕', size=11, color='FF0000'); g.alignment = ctr
+        paint_date(g, binfo[title][0][1])
         ws_po.row_dimensions[rr].height = 17.25
         rr += 1
         for j, h in enumerate(['발주번호', '물류센터', '상품번호', '상품바코드', '상품이름', '발주수량']):
@@ -553,6 +563,7 @@ for title, box in blocks:
     ws_bc.merge_cells(start_row=rr, start_column=1, end_row=rr, end_column=4)
     c = ws_bc.cell(rr, 1, title); c.font = Font(name='맑은 고딕', size=8); c.alignment = ctr; c.fill = title_fill
     g = ws_bc.cell(rr, 5, arr_label(binfo[title][0][1])); g.font = Font(name='맑은 고딕', size=8, color='FF0000'); g.alignment = ctr
+    paint_date(g, binfo[title][0][1])
     rr += 1
     for j, h in enumerate(['발주번호', '상품이름', '상품바코드', '발주수량']):
         c = ws_bc.cell(rr, 1 + j, h); c.font = BF(); c.alignment = ctr; c.fill = head_fill
