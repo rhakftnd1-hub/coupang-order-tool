@@ -106,7 +106,7 @@
   <div id="result" class="card hidden">
     <div class="res-top">
       <p class="step" style="margin:0"><span class="num">✓</span>결과</p>
-      <div class="btns"><button id="newJob" class="newjob">새 작업</button><a id="zip" class="zip hidden">⬇ 전부 한 번에 받기 (.zip)</a></div>
+      <div class="btns"><button id="newJob" class="newjob">새 작업</button><button id="zip" class="zip hidden">⬇ 전부 받기 (<span id="zipN"></span>개 파일)</button></div>
     </div>
     <div id="outs"></div>
     <details id="logbox" class="hidden"><summary>작업 기록 전체 보기</summary><pre id="log"></pre></details>
@@ -317,7 +317,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
           const isBc = x.includes('_바코드'); const ext = x.slice(x.lastIndexOf('.'));
           const bytes = py.FS.readFile('/out/' + x);
           const name = uniq(`${reg}_${isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
-          made.push({ name, bytes, reg });
+          made.push(name);
           const a = document.createElement('a'); a.className = 'dl' + (isBc ? ' bc' : '');
           a.href = URL.createObjectURL(new Blob([bytes], {type: 'application/octet-stream'})); a.download = name;
           a.innerHTML = `<div class="ico">${isBc ? '||||' : 'XLSX'}</div><div><div class="big">${isBc ? '바코드' : '발주서'}</div><div class="small">${esc(name)}</div></div>`;
@@ -331,26 +331,10 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
     $('pg' + i).textContent = `${ok ? '✅' : '❌'} ${label(p)} ${ok ? '완료' : '실패'}`;
     $('bar').style.width = ((i + 1) / list.length * 100) + '%';
   }
-  // 전부 한 번에 받기 (.zip)
+  // 전부 받기: 압축(zip) 없이 파일을 하나씩 차례로 내려받음 (사용자 12/18: 폴더가 새로 생기는 게 싫음)
   if (made.length) {
-    try {
-      py.FS.mkdirTree('/zip');
-      for (const x of py.FS.readdir('/zip')) if (x[0] !== '.') py.FS.unlink('/zip/' + x);
-      made.forEach((m, k) => py.FS.writeFile(`/zip/${k}`, m.bytes));
-      py.globals.set('ZNAMES', py.toPy(made.map(m => m.name)));
-      py.runPython(`
-import zipfile
-with zipfile.ZipFile('/zip/all.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for k, n in enumerate(ZNAMES):
-        z.write(f'/zip/{k}', n)
-`);
-      const regs = made.map(m => m.reg).filter(Boolean).sort();
-      const z = $('zip');
-      z.href = URL.createObjectURL(new Blob([py.FS.readFile('/zip/all.zip')], {type: 'application/zip'}));
-      z.download = `${regs[0] || ''}_쿠팡발주_전체(${made.length}개 파일).zip`.replace(/^_/, '');
-      z.classList.remove('hidden');
-      setTimeout(() => z.classList.add('flash'), 350); setTimeout(() => z.classList.remove('flash'), 1300);
-    } catch (e) { $('log').textContent += 'zip 만들기 실패: ' + e.message + '\n'; }
+    const z = $('zip'); $('zipN').textContent = made.length; z.classList.remove('hidden');
+    setTimeout(() => z.classList.add('flash'), 350); setTimeout(() => z.classList.remove('flash'), 1300);
   }
   busy = false;
   $('logbox').classList.toggle('hidden', nOk === list.length);
@@ -381,6 +365,9 @@ function newJob() {
   setStatus(py ? '준비 완료. 파일을 올리고 [발주서 만들기]를 누르세요.' : '프로그램을 준비하는 중입니다…');
   render();
 }
+$('zip').onclick = async () => {
+  for (const a of document.querySelectorAll('#outs a.dl')) { a.click(); await wait(400); }   // 너무 빨리 누르면 브라우저가 일부를 빠뜨림
+};
 $('newJob').onclick = () => { newJob(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 render();
 boot();
