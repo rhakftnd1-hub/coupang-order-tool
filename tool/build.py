@@ -21,15 +21,41 @@ if '--edit' in args:                       # --edit 고친파일.xlsx : 원본�
 SPLIT = '--split' in args          # --split : 입고일마다 파일을 따로 만들기 (기본은 한 파일에 입고일별 블록)
 if SPLIT: args.remove('--split')
 out, ORDER_DATE, ARRIVE, srcs = args[0], args[1], args[2], args[3:]
+def find_arrive_col(hdr):
+    """'입고예정일' 칸 위치. '입고예정일자', '입고 예정일'처럼 이름이 조금 달라도 찾음. 없으면 None"""
+    for i, h in enumerate(hdr):
+        if str(h or '').replace(' ', '').startswith('입고예정'): return i
+    return None
+def norm_date(v):
+    """날짜 -> 'YYYYMMDD'. 하이픈·점·슬래시가 섞인 글자, 엑셀 날짜, 엑셀 날짜 숫자(46000), 실수형(20261222.0) 모두"""
+    import datetime as _dt
+    if v in (None, ''): return ''
+    if isinstance(v, (_dt.datetime, _dt.date)): return v.strftime('%Y%m%d')
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        n = int(v)
+        if 19000101 <= n <= 29991231: return str(n)
+        if 20000 < n < 80000: return (_dt.date(1899, 12, 30) + _dt.timedelta(days=n)).strftime('%Y%m%d')   # 엑셀 날짜 숫자
+        return str(v).strip()
+    t = str(v).strip()
+    if t.endswith('.0') and t[:-2].isdigit(): t = t[:-2]
+    m = re.match(r'^(\d{4})[-./ ]?(\d{1,2})[-./ ]?(\d{1,2})', t)
+    if m: return f'{int(m.group(1)):04d}{int(m.group(2)):02d}{int(m.group(3)):02d}'
+    return t
+def to_qty(v, where):
+    """수량: 10, '10', '1,000', 10.0 -> 정수. 소수(10.5)면 멈춤"""
+    if v in (None, ''): return 0
+    f = float(str(v).replace(',', '').strip())
+    if abs(f - round(f)) > 1e-9: raise SystemExit(f'수량이 정수가 아님: {where} -> {v}')
+    return int(round(f))
 # 입고예정일이 여러 개면 날짜별로 나눠서 파일을 따로 만듦 (같은 센터라도 입고일이 다르면 쉽먼트가 달라서)
-def _arrive_of(r, ia): return str(r[ia]).strip() if ia is not None and r[ia] not in (None, '') else ''
+def _arrive_of(r, ia): return norm_date(r[ia]) if ia is not None else ''
 if SPLIT and not EDIT and not os.environ.get('BUILD_CHILD'):
     _dates = OrderedDict()
     for _s in srcs:
         _ws = openpyxl.load_workbook(_s)['상품목록']
         _it = _ws.iter_rows(values_only=True)
         _h = [str(h).strip() if h is not None else '' for h in next(_it)]
-        _ia = _h.index('입고예정일') if '입고예정일' in _h else None
+        _ia = find_arrive_col(_h)
         for _r in _it:
             if _r[_h.index('상품이름')] not in (None, ''): _dates[_arrive_of(_r, _ia)] = 1
     if len(_dates) > 1:
@@ -41,16 +67,18 @@ if SPLIT and not EDIT and not os.environ.get('BUILD_CHILD'):
             for _k, _s in enumerate(srcs):
                 _wb = openpyxl.load_workbook(_s); _ws = _wb['상품목록']
                 _h = [str(c.value).strip() if c.value is not None else '' for c in _ws[1]]
-                _ia = _h.index('입고예정일') + 1 if '입고예정일' in _h else None
+                _ia = find_arrive_col(_h); _ia = None if _ia is None else _ia + 1
                 for _i in range(_ws.max_row, 1, -1):
                     _v = _ws.cell(_i, _ia).value if _ia else None
-                    if (str(_v).strip() if _v not in (None, '') else '') != _d: _ws.delete_rows(_i)
+                    if norm_date(_v) != _d: _ws.delete_rows(_i)
                 _f = os.path.join(_tmp, f'src{_k}.xlsx'); _wb.save(_f); _files.append(_f)
             _lab = f'{_d[4:6]}/{_d[6:8]}' if len(_d) == 8 and _d.isdigit() else (_d or ARRIVE)
             _suf = (_d[4:] if len(_d) == 8 and _d.isdigit() else 'x')
             _cmd = [sys.executable, os.path.abspath(__file__), f'{base}_입고{_suf}.xlsx', ORDER_DATE, _lab] + _files + (['--moves', MOVES] if MOVES else [])
             print(f'--- 입고 {_lab} ---'); sys.stdout.flush()
-            if subprocess.run(_cmd, env=dict(os.environ, BUILD_CHILD='1')).returncode: raise SystemExit(f'입고 {_lab} 만들기 실패')
+            _rc = subprocess.run(_cmd, env=dict(os.environ, BUILD_CHILD='1')).returncode
+            shutil.rmtree(_tmp, ignore_errors=True)          # 임시 폴더 지우기
+            if _rc: raise SystemExit(f'입고 {_lab} 만들기 실패')
         raise SystemExit(0)
 REG_MODE = ORDER_DATE in ('등록일', 'reg')     # 블록 앞 날짜 = 발주등록일 (여러 개면 가장 빠른 날, 사용자 12/18)
 row_reg = {}
@@ -84,22 +112,25 @@ if EDIT:
     if '박스' not in hdr: raise SystemExit("원본데이터 시트에 '박스' 칸이 없음 (새 도구로 만든 파일이어야 함)")
     ib, im = hdr.index('박스'), (hdr.index('옮김') if '옮김' in hdr else None)
     ish = hdr.index('배송') if '배송' in hdr else None
+    iad = find_arrive_col(hdr)
+    irg = hdr.index('발주등록일시') if '발주등록일시' in hdr else None
     for n, r in enumerate(it, start=2):
         if r[4] in (None, ''): continue
-        row = [str(r[i]) for i in range(5)] + [int(str(r[5]).replace(',', ''))] + [('' if r[i] is None else str(r[i])) for i in range(6, 12)]
+        row = [str(r[i]) for i in range(5)] + [to_qty(r[5], f'원본데이터 {n}행')] + [('' if r[i] is None else str(r[i])) for i in range(6, 12)]
         rows.append(row)
-        row_date[id(row)] = str(r[15]).strip() if len(r) > 15 and r[15] not in (None, '') else ''
+        row_date[id(row)] = norm_date(r[iad]) if iad is not None and len(r) > iad else ''
+        if irg is not None and len(r) > irg and norm_date(r[irg])[:8].isdigit(): row_reg[id(row)] = norm_date(r[irg])[:8]
         key = (row[0], row[3])
         if key in seen: raise SystemExit(f'중복 행: {key}')
         seen.add(key)
         box_spec[id(row)] = parse_box(r[ib], row[5], f'원본데이터 {n}행 {row[1]} {row[4]}')
         if im is not None and str(r[im] or '').strip().upper() in ('O', 'Y', '1', 'V'): moved_mark.add(id(row))
-        if ish is not None and str(r[ish] or '').strip() == '트럭': ship_mark[id(row)] = '트럭'
+        if ish is not None and str(r[ish] or '').strip(): ship_mark[id(row)] = str(r[ish]).strip()   # '택배', '택배(꽉)', '택배(트럭기준)', '트럭'
     if '점검' in wb_e.sheetnames:            # 처음 만들 때 적어 둔 원본 수량과 대조 (수량을 실수로 고치지 않았는지)
         ws_c = wb_e['점검']; start = None
         for y, r in enumerate(ws_c.iter_rows(values_only=True), start=1):
             if r and r[0] == '발주번호' and len(r) > 3 and r[3] == '원본 수량': start = y; continue
-            if start and r and r[0]: orig_qty[(str(r[0]), str(r[2]))] = int(r[3])
+            if start and r and r[0]: orig_qty[(str(r[0]), str(r[2]))] = to_qty(r[3], '점검 시트 원본 수량')
         cur = {(r[0], r[3]): r[5] for r in rows}
         bad = [k for k in set(orig_qty) | set(cur) if orig_qty.get(k) != cur.get(k)]
         if orig_qty and bad: raise SystemExit('원본 수량과 다른 줄이 있음 (수량은 고치면 안 됨): ' + ', '.join(f'{k}: 원본 {orig_qty.get(k)} / 지금 {cur.get(k)}' for k in bad))
@@ -113,7 +144,8 @@ for src in ([] if EDIT else srcs):
         hidden = [r[0] for r in wb_in['hiddenSheet'].iter_rows(values_only=True)]
     it = ws_in.iter_rows(values_only=True)
     hdr = [str(h).strip() if h is not None else '' for h in next(it)]
-    ia_ = hdr.index('입고예정일') if '입고예정일' in hdr else None
+    ia_ = find_arrive_col(hdr)
+    if ia_ is None: print(f"경고: 입고예정일 칸이 없음 -> 모든 줄을 같은 입고일로 봄 ({os.path.basename(src)})")
     _miss = [h for h in HEAD[:6] if h not in hdr]
     if _miss: raise SystemExit(f"쿠팡 발주 파일이 아닌 것 같습니다: 머리글에 {', '.join(_miss)} 칸이 없음 ({os.path.basename(src)})")
     ix = {h: hdr.index(h) for h in HEAD[:6]}           # 열 위치는 머리글 이름으로 찾음 (쿠팡 양식이 달라도 됨)
@@ -123,13 +155,12 @@ for src in ([] if EDIT else srcs):
         key = (str(r[ix['발주번호']]), str(r[ix['상품바코드']]))
         if key in seen: raise SystemExit(f'중복 행: {key} — 같은 발주가 두 파일에 있음')
         seen.add(key)
-        qv = r[ix['발주수량']]
-        qty = int(str(qv).replace(',', '')) if qv not in (None, '') else 0
+        qty = to_qty(r[ix['발주수량']], f'{os.path.basename(src)} {key}')
         rows.append([str(r[ix[h]]) for h in HEAD[:5]] + [qty] + list(parse(str(name))))
-        row_date[id(rows[-1])] = str(r[ia_]).strip() if ia_ is not None and r[ia_] not in (None, '') else ''
+        row_date[id(rows[-1])] = norm_date(r[ia_]) if ia_ is not None else ''
         if '발주등록일시' in hdr:
-            _d = ''.join(ch for ch in str(r[hdr.index('발주등록일시')] or '') if ch.isdigit())
-            if len(_d) >= 8: row_reg[id(rows[-1])] = _d[4:8]
+            _d = norm_date(r[hdr.index('발주등록일시')])[:8]
+            if _d.isdigit() and len(_d) == 8: row_reg[id(rows[-1])] = _d      # YYYYMMDD로 두고, 정렬 뒤 MMDD만 씀 (연도 경계)
         orig_qty[key] = qty
 def arr_label(d): return f'{d[4:6]}/{d[6:8]}' if len(d) == 8 and d.isdigit() else ARRIVE
 DATES = list(OrderedDict.fromkeys(row_date[id(r)] for r in rows))
@@ -171,9 +202,7 @@ for row in ws_d.iter_rows(min_row=2):
 for col, w in zip('ABCDEFGHIJKLMNO', [11,11,11,16,44,9,10,16,9,8,11,28,9,7,7]):
     ws_d.column_dimensions[col].width = w
 ws_d.freeze_panes = 'A2'; ws_d.auto_filter.ref = f'A1:P{len(rows)+1}'
-if hidden:
-    hs = wb.create_sheet('hiddenSheet'); hs.sheet_state = 'hidden'
-    for v in hidden: hs.append([v])
+# hiddenSheet(쿠팡 원본의 숨김 시트)는 결과 파일에 복사하지 않음 (사용자 지시 12/18)
 
 def cellfmt(c, b=False, fill=None, num=False):
     c.font = bold if b else font
@@ -271,22 +300,30 @@ def add_blocks(center, tag, mode, boxes):
         else:
             title = tag + (f"-{k+1}" if n > 1 else ''); lab = None
         blocks.append((title, box)); binfo[title] = (center, mode, k + 1, lab)
-for center, items in groups.items():          # center = (센터, 입고일)
+def _tag_of(center, items):
     pos = list(OD.fromkeys(r[0] for r in items))           # 발주번호 (들어온 순서)
     _od = ORDER_DATE
     if REG_MODE:
-        _regs = sorted(row_reg[id(r)] for r in items if id(r) in row_reg)
+        _regs = sorted(row_reg[id(r)] for r in items if id(r) in row_reg)    # YYYYMMDD로 정렬 (12월 -> 1월 연도 경계)
         if not _regs: raise SystemExit(f'발주등록일시가 없음: {center}')
-        _od = _regs[0]
-    tag = f"{_od}_{center[0]}_" + '_'.join(p[-4:] for p in pos)
+        _od = _regs[0][4:8]
+    return f"{_od}_{center[0]}_" + '_'.join(p[-4:] for p in pos)
+_tags = {c: _tag_of(c, it_) for c, it_ in groups.items()}
+_dup = {t for t in _tags.values() if list(_tags.values()).count(t) > 1}
+for c in _tags:                                # 같은 센터·다른 입고일인데 발주번호 끝 4자리가 겹치면 제목 뒤에 _입고MMDD
+    if _tags[c] in _dup: _tags[c] += f"_입고{c[1][4:8] if len(c[1]) == 8 else c[1]}"
+for center, items in groups.items():          # center = (센터, 입고일)
+    tag = _tags[center]
     if EDIT:                                   # 사용자가 고친 '박스' 칸대로 (박스 안은 발주 순서, 옮김 O 줄은 맨 아래)
         bx = OD()
         for r in items:
             for b, q in box_spec[id(r)]: bx.setdefault(b, []).append((r, q, id(r) in moved_mark))
-        mode = '트럭' if any(ship_mark.get(id(r)) == '트럭' for r in items) else '택배'
+        _ms = [ship_mark.get(id(r)) for r in items if ship_mark.get(id(r))]
+        mode = '트럭' if '트럭' in _ms else (_ms[0] if _ms else '택배')      # 세부 배송모드('택배(꽉)' 등) 유지
+        cmode[center] = (mode, 0)
         boxes = [[x for x in bx[b] if not x[2]] + [x for x in bx[b] if x[2]] for b in sorted(bx)]   # 옮긴 줄은 맨 아래
         cmode[center] = (mode, -(-len(boxes) // MAX_BOX) if mode == '트럭' else 0)
-        add_blocks(center, tag, mode, boxes)
+        add_blocks(center, tag, '트럭' if mode == '트럭' else '택배', boxes)
         continue
     plan = plan_center(items, lambda r: capacity(r[6], r[8], r[9], r[4]), lambda r: truck_capacity(r[6], r[8], r[9], r[4]),
                        lambda r: capacity(r[6], r[8], r[9], r[4], tight=True))
@@ -311,13 +348,19 @@ if MOVES:
     import json
     bt = {t: b for t, b in blocks}
     for m in json.load(open(MOVES, encoding='utf8')):
+        if m.get('from') not in bt or m.get('to') not in bt: raise SystemExit(f"없는 블록 이름: {m}")
         src, dst = bt[m['from']], bt[m['to']]
-        i = next(i for i, (r, q, f) in enumerate(src) if r[3] == m['barcode'])
-        r, q, f = src[i]
-        if m['qty'] > q: raise SystemExit(f"옮길 수량이 많음: {m}")
-        if m['qty'] == q: src.pop(i)
-        else: src[i] = (r, q - m['qty'], f)
-        dst.append((r, m['qty'], True))
+        mq = to_qty(m.get('qty'), f'조정 {m}')
+        if mq <= 0: raise SystemExit(f"옮길 수량은 1장 이상이어야 함: {m}")
+        hit = [i for i, (r, q, f) in enumerate(src) if r[3] == str(m['barcode']) and ('po' not in m or r[0] == str(m['po']))]
+        if not hit: raise SystemExit(f"그 블록에 해당 바코드가 없음: {m}")
+        if len(hit) > 1: raise SystemExit(f"같은 바코드가 여러 발주번호에 있음 -> \"po\": 발주번호를 같이 적어 주세요: {m}")
+        i = hit[0]; r, q, f = src[i]
+        if mq > q: raise SystemExit(f"옮길 수량이 많음: {m}")
+        if mq == q: src.pop(i)
+        else: src[i] = (r, q - mq, f)
+        dst.append((r, mq, True))
+        if not src: raise SystemExit(f"옮긴 뒤 빈 블록이 생김 (블록 수를 줄이려면 원본데이터 '박스' 칸을 고쳐 --edit 로): {m['from']}")
 cap = lambda r: capacity(r[6], r[8], r[9], r[4])
 cap_t = lambda r: capacity(r[6], r[8], r[9], r[4], tight=True)    # 택배(꽉): 26kg까지
 tcap = lambda r: truck_capacity(r[6], r[8], r[9], r[4])
@@ -337,7 +380,7 @@ edit_fill = PatternFill('solid', fgColor='FCE4D6')
 for i, r in enumerate(rows, start=2):
     wb_ = where_box[id(r)]
     v = wb_[0][0] if len(wb_) == 1 else ','.join(f'{b}:{q}' for b, q in wb_)
-    for col, val in ((13, v), (14, 'O' if id(r) in where_mv else None), (15, cmode[ckey(r)][0].split('(')[0])):
+    for col, val in ((13, v), (14, 'O' if id(r) in where_mv else None), (15, cmode[ckey(r)][0])):
         c = ws_d.cell(i, col, val); c.font = Font(name=F, size=10, bold=True); c.fill = edit_fill
         c.alignment = Alignment(horizontal='center')
 ws_d.cell(1, 15, '배송')
@@ -345,6 +388,11 @@ for i, r in enumerate(rows, start=2):
     c = ws_d.cell(i, 16, row_date[id(r)]); c.font = font
 c = ws_d.cell(1, 16, '입고예정일'); c.font = bold; c.fill = hdr_fill; c.alignment = Alignment(horizontal='center')
 ws_d.column_dimensions['P'].width = 11
+for i, r in enumerate(rows, start=2):
+    c = ws_d.cell(i, 17, row_reg.get(id(r), '')); c.font = font
+c = ws_d.cell(1, 17, '발주등록일시'); c.font = bold; c.fill = hdr_fill; c.alignment = Alignment(horizontal='center')
+ws_d.column_dimensions['Q'].width = 12
+ws_d.column_dimensions['O'].width = 14
 for col in (13, 14, 15):
     c = ws_d.cell(1, col); c.fill = PatternFill('solid', fgColor='F8CBAD'); c.font = bold; c.alignment = Alignment(horizontal='center')
 
@@ -383,12 +431,17 @@ for k, (title, q, f) in enumerate(box_log):
     vcell(yy, 1, title).alignment = Alignment(horizontal='left'); vcell(yy, 2, center[0]); vcell(yy, 3, q, '#,##0')
     vcell(yy, 4, round(f, 4), '0%'); vcell(yy, 5, cnt[center])
     truck = md == '트럭'
-    vcell(yy, 6, '확인' if (f > 1 + 1e-9 or (not truck and cnt[center] > MAX_BOX) or (truck and cnt[center] > MAX_BOX * pl)) else 'OK')
-    vcell(yy, 7, f'트럭 {pl}파레트 ({binfo[title][3]})' if truck else md)
     _bx = dict(blocks)[title]
     _kn = sum(q * weight_of(r[6], r[8], r[9], r[4]) for r, q, _m in _bx if weight_of(r[6], r[8], r[9], r[4]))
     _un = sum(q for r, q, _m in _bx if not weight_of(r[6], r[8], r[9], r[4]))
-    vcell(yy, 8, round(_kn, 1), '0.0'); vcell(yy, 9, _un or None, '#,##0')
+    _bad = []
+    if f > 1 + 1e-9: _bad.append('적재율 초과')
+    if not truck and cnt[center] > MAX_BOX: _bad.append('택배 9박스 초과')
+    if truck and cnt[center] > MAX_BOX * pl: _bad.append('파레트 초과')
+    if not truck and _kn > 26 + 1e-9: _bad.append('택배 26kg 초과')
+    vcell(yy, 6, ', '.join(_bad) if _bad else 'OK')
+    vcell(yy, 7, f'트럭 {pl}파레트 ({binfo[title][3]})' if truck else md)
+    vcell(yy, 8, round(_kn, 2), '0.00'); vcell(yy, 9, _un or None, '#,##0')
 y1 = y0 + len(box_log) - 1
 ws_c.conditional_formatting.add(f'D{y0}:D{y1}', FormulaRule(formula=[f'$D{y0}>1'], fill=RED, font=RED_F))
 ws_c.conditional_formatting.add(f'E{y0}:E{y1}', FormulaRule(formula=[f'AND($E{y0}>{MAX_BOX},LEFT($G{y0},2)="택배")'], fill=RED, font=RED_F))

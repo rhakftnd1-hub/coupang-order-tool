@@ -12,8 +12,6 @@ def capacity(fab, gar, size, name, tight=False):
     tight=False: 24.75kg 기준 (여유), tight=True: 26kg 기준 (안 그러면 10박스가 될 때만, 사용자 12/18)"""
     c = _capacity_table(fab, gar, size, name)
     w = weight_of(fab, gar, size, name)
-    if not w and (fab == '3H' or (gar == '후드' and fab in (None, '(미분류)'))) and '컴포트' not in name and '솔트워싱' not in name:
-        w = weight_of(fab, gar, 'M', name)        # 3H S는 무게를 안 재서 M 무게로 봄
     lim = WEIGHT_LIMIT - (0 if tight else WEIGHT_MARGIN)
     return min(c, int(lim / w + 1e-9)) if w else c
 
@@ -35,14 +33,14 @@ def _capacity_table(fab, gar, size, name):
     if gar == '반팔티' or '반팔' in name: return 100
     if '반바지' in name: return 75                                               # 머슬핏 반바지 한 박스 70~80장 (사용자 12/18)
     if '트레이닝팬츠' in name: return 90 if '7부' in name else 40                 # 기본·조거 40, 7부 90 (사용자 12/18)
+    if fab == '기모M': return {'2XL': 43, '3XL': 42, '4XL': 40, '5XL': 40}.get(size, 50)    # XL까지 50, 2XL 43, 3XL 42, 4·5XL 40 (사용자 12/18)
+    if fab == '기모H': return {'S': 33, 'M': 33, 'L': 33, 'XL': 32, '2XL': 32, '3XL': 30, '4XL': 30}.get(size, 30)
     if '반집업' in name or '트랙' in name: return 45 if size in BIG else 50      # 3M과 같음
     if '컴포트' in name or '솔트워싱' in name: return 33 if gar == '후드' else 35   # 부피로는 맨투맨 35·후드 33장 닫힘, 무게는 무게표로 따로 (사용자 12/18)
     if gar == '스웻팬츠': return 40
     if '데님' in name or '청바지' in name: return 30                              # 데님 (사용자 기준 2026-12-08)
     if fab == '쭈리': return 45 if size in BIG else 50                            # 3M과 같은 무게
     if gar == '맨투맨' and fab in ('3M', None, '(미분류)'): return 43 if size in ('3XL', '4XL', '5XL') else 50   # 2XL까지 50, 3·4XL 43 (사용자 12/18)
-    if fab == '기모M': return {'2XL': 43, '3XL': 42, '4XL': 40}.get(size, 50)    # XL까지 50, 2XL 43, 3XL 42, 4XL 40 (사용자 12/18)
-    if fab == '기모H': return {'S': 33, 'M': 33, 'L': 33, 'XL': 32, '2XL': 32, '3XL': 30, '4XL': 30}.get(size, 30)
     if fab == '3H' or gar == '후드': return 43                                   # 부피로는 43장 닫힘, 무게(무게표)로 더 줄어듦 (사용자 12/18)
     return 40
 
@@ -158,6 +156,9 @@ def eliminate(boxes, cap, limit, count_limit, allow_split, weight, only_below=No
                     m = min(left, room)
                     if m <= 0: continue
                     if m < left and (not allow_split or m < SPLIT_MIN): continue   # 통째로, 또는 5장 이상 조각만
+                    if m < left and left - m < SPLIT_MIN:                          # 남는 조각도 5장 이상
+                        m = left - SPLIT_MIN
+                        if m < SPLIT_MIN: continue
                     ex = next((x for x in trial[j] if x[0] is r), None)
                     if ex: ex[1] += m; ex[2] = True
                     else: trial[j].append([r, m, True])
@@ -179,20 +180,26 @@ def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
     W = lambda b: sum(x[1] / cap_fn(x[0]) for x in b)          # 실제 무게 비교용 (택배 26kg 기준표)
     flag = lambda bs: [[(r, q, False) for r, q in b] for b in bs]
     lines = [(r, r[5], cap_fn(r)) for r in items]
+    global _GIMO_M_ONE
     boxes = pack(lines, BOX_TARGET, 1.0, False)
-    if len(boxes) <= MAX_BOX or len(eliminate(flag(boxes), cap_fn, 1.0, BOX_TARGET, False, W)) <= MAX_BOX:
-        b3 = eliminate(flag(boxes), cap_fn, 1.0, BOX_TARGET, False, W)
-        # 기모M을 1장으로 세서(기모H는 그대로 1.5) 박스가 하나라도 줄면 그쪽 (사용자 12/18: 용인1 8박스 -> 7박스, 박스 비용)
-        global _GIMO_M_ONE
-        _GIMO_M_ONE = True
+    b3 = eliminate(flag(boxes), cap_fn, 1.0, BOX_TARGET, False, W)
+    # 기모M을 1장으로 세서(기모H는 그대로 1.5) 박스가 하나라도 줄면 그쪽 (사용자 12/18: 용인1 8박스 -> 7박스, 박스 비용).
+    # 10박스 -> 9박스 경계에서도 먼저 시험해서 택배로 갈 수 있게 함
+    _GIMO_M_ONE = True
+    try:
+        bx = pack(lines, BOX_TARGET, 1.0, False)
+        alt = eliminate(flag(bx), cap_fn, 1.0, BOX_TARGET, False, W)
+    finally:
+        _GIMO_M_ONE = False
+    one = len(alt) < len(b3)
+    if one: b3, boxes = alt, bx
+    if len(b3) <= MAX_BOX:
+        # 택배는 짤짤이를 40장 넘겨 합치지 않음: 순서대로 끊고 마지막 박스에 짤짤이 (사용자 12/18, 안성5 6박스)
+        _GIMO_M_ONE = one                       # 기모M 1장 기준을 골랐으면 마지막 박스 보정도 같은 기준으로
         try:
-            bx = pack(lines, BOX_TARGET, 1.0, False)
-            alt = eliminate(flag(bx), cap_fn, 1.0, BOX_TARGET, False, W)
+            b3, moves = rebalance_last(b3, cap_fn)
         finally:
             _GIMO_M_ONE = False
-        if len(alt) < len(b3): b3, boxes = alt, bx
-        # 택배는 짤짤이를 40장 넘겨 합치지 않음: 순서대로 끊고 마지막 박스에 짤짤이 (사용자 12/18, 안성5 6박스)
-        b3, moves = rebalance_last(b3, cap_fn)
         log = [f'박스 줄이기: {len(boxes)} -> {len(b3)}박스'] if len(b3) < len(boxes) else []
         log += [f'마지막 박스 보정: {h+1}번 -> {len(b3)}번 {r[4]} {m}장' for h, r, m in moves]
         return dict(mode='택배', boxes=b3, log=log, pallets=0, per=BOX_TARGET)
@@ -201,7 +208,7 @@ def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
     tlines = [(r, r[5], tcf(r)) for r in items]
     WT = lambda b: sum(x[1] / tcf(x[0]) for x in b)
     for allow_split in (False, True):
-        for t in range(BOX_TARGET + 1, 61):
+        for t in range(BOX_TARGET + 1, 91):          # 7부 트레이닝 90장·반바지 75장까지 (12/18)
             b = pack(tlines, t, 1.0, allow_split, weighted=False)
             b3 = eliminate(flag(b), tcf, 1.0, t, allow_split, WT, weighted=False)
             if len(b3) <= MAX_BOX:
@@ -225,11 +232,13 @@ def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
     N = min(MAX_BOX * pallets, max(n_min, math.ceil(load / TRUCK_LIGHT - 1e-9)))   # 목표 박스 수
     lv = max(TRUCK_LIGHT, load / N)
     b = None
-    while lv <= 1.0 + 1e-9:
+    while True:
         b = pack(tl, None, lv, True, None)
-        if len(b) <= N: break
-        lv += 0.02
-    lv = min(lv, 1.0)
+        if len(b) <= N or lv >= 1.0 - 1e-9: break
+        lv = min(1.0, lv + 0.02)                  # 0.98 다음 1.02로 건너뛰지 않고 1.0을 꼭 시험
+    if len(b) > N:                                # 그래도 넘치면 큰 상품도 끝까지 찾아 빈자리 채우기
+        b2 = pack(tl, None, lv, True, None, big_lookahead=None)
+        if len(b2) < len(b): b = b2
     b3 = eliminate(flag(b), truck_cap_fn, lv, None, True, TW)    # 가볍게 담은 수준 안에서 남는 박스 흡수
     log = []
     nb = len(b3)
@@ -267,6 +276,8 @@ def level_last(boxes, cap):
         i = cand[-1]; r, q = boxes[h][i][0], boxes[h][i][1]
         u = 1 / cap(r)
         if L[-1] + u > L[h] - u + 1e-9 or L[-1] + u > 1 + 1e-9: break   # 옮기면 오히려 뒤집히거나 넘치면 멈춤
+        w1 = weight_of(r[6], r[8], r[9], r[4]) or 0
+        if box_weight(last) + w1 > WEIGHT_LIMIT + 1e-9: break          # 마지막 박스가 26kg 넘으면 멈춤
         if q > 1: boxes[h][i] = (r, q - 1, boxes[h][i][2])
         else: boxes[h].pop(i)
         j = next((k for k, x in enumerate(last) if id(x[0]) == id(r)), None)
@@ -328,20 +339,22 @@ def _tint(hexrgb, tint):
 # 샘플 파일 테마색(Office) + 밝기
 ACC4, ACC6, LT2, ACC1, DK2, ACC2 = 'FFC000', '70AD47', 'E7E6E6', '5B9BD5', '44546A', 'ED7D31'
 def fill_color(name, fab, gar):
-    if '반집업' in name or '트랙' in name or '데님' in name or '청바지' in name or '반바지' in name: return None
+    # 판별 순서: 스웻팬츠 -> 반팔 -> 트레이닝 -> 데님·반바지 -> 기모 -> 쭈리 -> 반집업·트랙 -> 3M/3H
+    if gar == '스웻팬츠':     # 다른 품목과 안 겹치는 색 (사용자 12/18). '사이드 패널 와이드 원턱'은 사이드패널
+        return {'사이드패널': 'C9B8E6', '와이드원턱': 'F4C2D7'}.get(fab)   # 연보라 / 연분홍
     if gar == '반팔티' or '반팔' in name: return _tint(ACC1, 0.8)
     if '트레이닝팬츠' in name: return _tint(LT2, -0.1)
-    if '쭈리' in name or '컴포트' in name:
+    if '데님' in name or '청바지' in name or '반바지' in name: return None
+    if fab == '기모M': return _tint(ACC4, 0.4)
+    if fab == '기모H': return _tint(ACC6, 0.4)
+    if fab == '쭈리' or '쭈리' in name or '컴포트' in name or '솔트워싱' in name:
         salt = '솔트워싱' in name
         base = DK2 if gar == '맨투맨' else ACC2
         return _tint(base, 0.8 if salt else 0.4)
-    if fab == '기모M': return _tint(ACC4, 0.4)
-    if fab == '기모H': return _tint(ACC6, 0.4)
+    if '반집업' in name or '트랙' in name: return None
+    if fab == '(미분류)': return None              # 원단 확인 필요한 상품은 색 없음
     if gar == '맨투맨': return _tint(ACC4, 0.8)      # 3M, 원단 표기 없는 맨투맨
     if gar == '후드': return _tint(ACC6, 0.8)        # 3H, 원단 표기 없는 후드
-    # 스웻팬츠: 다른 품목과 안 겹치는 색 (사용자 12/18). '사이드 패널 와이드 원턱'은 사이드패널
-    if gar == '스웻팬츠' and fab == '사이드패널': return 'C9B8E6'   # 연보라
-    if gar == '스웻팬츠' and fab == '와이드원턱': return 'F4C2D7'   # 연분홍
     return None
 
 def barcode_name(name):

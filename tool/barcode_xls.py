@@ -42,7 +42,7 @@ def _xls(blocks, path, fill_color, barcode_name):
     used = set()
     for title, box in blocks:
         name = title[:31]; k = 2
-        while name in used: name = f'{title[:28]}~{k}'; k += 1
+        while name in used: name = title[:31 - len(f'~{k}')] + f'~{k}'; k += 1
         used.add(name)
         ws = wb.add_sheet(name, cell_overwrite_ok=True)
         for c in range(256): ws.col(c).width = COL_W.get(c, COL_W_REST)
@@ -70,8 +70,12 @@ def _xlsx(blocks, path, fill_color, barcode_name):
     HF = Font(name='맑은 고딕', size=9, bold=True, color='FF' + NAVY); TF = Font(name='맑은 고딕', size=9, color='FF' + NAVY)
     DF = Font(name='나눔고딕', size=8, color='FF000000'); DR = Font(name='나눔고딕', size=8, color='FFFF0000')
     wb = openpyxl.Workbook(); wb.remove(wb.active)
+    used = set()
     for title, box in blocks:
-        ws = wb.create_sheet(title[:31])
+        name = title[:31]; k = 2
+        while name in used: name = title[:31 - len(f'~{k}')] + f'~{k}'; k += 1      # 31자에서 잘려 이름이 겹치면 ~2, ~3 (_xls와 같게)
+        used.add(name)
+        ws = wb.create_sheet(name)
         ws.column_dimensions['A'].width = 54.49; ws.column_dimensions['B'].width = 20.62; ws.column_dimensions['C'].width = 20.62
         ws.sheet_format.defaultRowHeight = 16.5; ws.sheet_format.defaultColWidth = 8.99
         ws.append(['품번', '바코드', '수량'])
