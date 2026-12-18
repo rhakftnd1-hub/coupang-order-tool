@@ -17,6 +17,8 @@
 - `tool/build.py` 메인: `python3 tool/build.py 결과.xlsx 날짜 입고예정일 원본.xlsx [추가.xlsx …]`
   - 날짜: `auto`(오늘 MMDD) / `등록일`(발주등록일, 섞이면 가장 빠른 날) / `MMDD`
 - `tool/order.py` 박스 기준표·박스 나누기·색상·이름 줄이기, `tool/parse.py` 상품명 분리, `tool/weights.py` 옷 무게(kg), `tool/barcode_xls.py` 바코드 .xls
+- `tool/info.py` 사이트에서 올린 파일을 미리 훑어 요약(발주등록일·센터·장수·입고일·발주번호)만 돌려줌
+- `sw.js` 사이트가 두 번째부터 빨리 켜지게 `vendor/` 파일만 브라우저에 저장. `vendor/`를 바꾸면 안의 `CACHE` 이름을 올릴 것
 - `index.html` 사이트. 브라우저(Pyodide)에서 `tool/` 파일을 그대로 불러 실행함. `tool/`을 고치면 사이트도 바뀜.
 
 ## 고친 뒤 확인

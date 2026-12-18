@@ -6,67 +6,108 @@
 <meta name="robots" content="noindex, nofollow">
 <title>쿠팡 발주서 정리</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2937; --sub:#6b7280; --line:#e5e7eb; --accent:#2563eb; --ok:#15803d; --warn:#b45309; --err:#b91c1c; }
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1f2937; --sub:#6b7280; --line:#e5e7eb; --accent:#2563eb; --accent-l:#eff4ff;
+          --ok:#15803d; --ok-l:#ecfdf3; --warn:#b45309; --warn-l:#fffbeb; --err:#b91c1c; --err-l:#fef2f2; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font-family:"Pretendard","Apple SD Gothic Neo","맑은 고딕","Malgun Gothic",sans-serif; line-height:1.6; }
   main { max-width:760px; margin:0 auto; padding:32px 20px 60px; }
-  h1 { font-size:26px; margin:0 0 4px; }
-  .lead { color:var(--sub); margin:0 0 24px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px 24px; margin-bottom:16px; }
-  .step { display:flex; gap:10px; align-items:baseline; margin:0 0 12px; font-size:17px; font-weight:700; }
+  h1 { font-size:26px; margin:0 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 24px; margin-bottom:14px; }
+  .step { display:flex; gap:10px; align-items:center; margin:0 0 12px; font-size:17px; font-weight:700; }
   .num { display:inline-flex; width:26px; height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; align-items:center; justify-content:center; flex:none; }
-  .drop { border:2px dashed #c7cdd6; border-radius:12px; padding:26px; text-align:center; cursor:pointer; color:var(--sub); transition:.15s; }
-  .drop.on { border-color:var(--accent); background:#eff4ff; color:var(--ink); }
+  .drop { border:2px dashed #c7cdd6; border-radius:12px; padding:26px; text-align:center; cursor:pointer; color:var(--sub); transition:all .18s; }
+  .drop:hover { border-color:#93a9d8; }
+  body.dragging .drop { border-color:var(--accent); background:var(--accent-l); color:var(--accent); transform:scale(1.015); }
   .files { margin:10px 0 0; padding:0; list-style:none; }
-  .files li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:6px 6px 6px 10px; background:#f3f4f6; border-radius:8px; margin-top:6px; font-size:14px; }
-  .files li span { overflow-wrap:anywhere; }
-  .files button.del { flex:none; border:1px solid #fecaca; background:#fff; color:var(--err); border-radius:8px; padding:3px 10px; font-size:13px; cursor:pointer; }
-  .files button.del:hover { background:#fef2f2; }
-  .one { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
-  .one:first-child { border-top:0; padding-top:0; margin-top:0; }
-  .one h3 { font-size:15px; margin:0 0 6px; overflow-wrap:anywhere; }
-  label.opt { display:flex; gap:8px; align-items:center; padding:6px 0; cursor:pointer; }
+  .files li { display:flex; align-items:center; gap:12px; background:#f3f4f6; border-radius:10px; padding:10px 12px; margin-top:8px; overflow:hidden; }
+  .files li.new { animation:in .22s ease-out; }
+  .files li.out { animation:out .2s ease-in forwards; }
+  .files li.prob { background:var(--err-l); }
+  .ico { width:36px; height:36px; border-radius:8px; background:#e7f5ec; color:var(--ok); display:grid; place-items:center; font-weight:800; font-size:11px; flex:none; }
+  .meta { flex:1; min-width:0; }
+  .meta .t { font-weight:700; overflow-wrap:anywhere; }
+  .meta .s { font-size:13px; color:var(--sub); margin-top:2px; overflow-wrap:anywhere; }
+  .meta .e { font-size:13px; color:var(--err); font-weight:700; margin-top:2px; }
+  .chip { display:inline-block; font-size:12px; padding:0 7px; border-radius:20px; margin-right:4px; background:#e5e7eb; color:#111; }
+  .del { flex:none; border:1px solid #fecaca; background:#fff; color:var(--err); border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; }
+  .del:hover { background:var(--err-l); }
+  .notice { border-radius:10px; padding:10px 14px; margin-top:10px; font-size:14px; background:var(--warn-l); color:var(--warn); border:1px solid #fde68a; animation:in .22s ease-out; }
+  .fold { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:15px; }
+  .fold a { color:var(--accent); cursor:pointer; font-size:14px; flex:none; }
+  label.opt { display:flex; gap:8px; align-items:center; padding:5px 0; cursor:pointer; }
   input[type=text] { padding:6px 10px; border:1px solid var(--line); border-radius:8px; width:90px; font-size:15px; }
-  button.go { width:100%; padding:14px; font-size:17px; font-weight:700; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.go { position:relative; overflow:hidden; width:100%; padding:15px; font-size:17px; font-weight:700; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; transition:background .2s; }
   button.go:disabled { background:#9ca3af; cursor:default; }
-  .status { margin-top:12px; color:var(--sub); font-size:14px; min-height:1.6em; }
-  .dl { display:flex; flex-wrap:wrap; gap:10px; margin:6px 0 14px; }
-  .dl a { padding:10px 16px; border-radius:10px; background:#ecfdf5; color:var(--ok); font-weight:700; text-decoration:none; border:1px solid #bbf7d0; }
-  .sum { font-size:15px; }
-  .sum .bad { color:var(--err); font-weight:700; }
-  .sum .warn { color:var(--warn); }
-  table { border-collapse:collapse; width:100%; font-size:14px; margin-top:8px; }
-  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; }
-  th { color:var(--sub); font-weight:600; }
+  button.go .bar { position:absolute; left:0; top:0; bottom:0; width:0; background:rgba(255,255,255,.25); transition:width .25s; }
+  button.go span { position:relative; }
+  .status { margin-top:10px; color:var(--sub); font-size:14px; min-height:1.6em; }
+  .prog { list-style:none; padding:0; margin:8px 0 0; font-size:14px; }
+  .prog li { padding:3px 0; overflow-wrap:anywhere; }
+  .banner { display:flex; align-items:center; gap:10px; border-radius:12px; padding:14px 18px; font-weight:700; margin:0 0 14px; animation:in .25s ease-out; }
+  .banner.ok { background:var(--ok-l); color:var(--ok); border:1px solid #bbf7d0; }
+  .banner.err { background:var(--err-l); color:var(--err); border:1px solid #fecaca; }
+  .res-top { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:4px; }
+  .res-top .btns { display:flex; gap:8px; flex-wrap:wrap; }
+  .zip { background:var(--ok); color:#fff; border:0; border-radius:10px; padding:10px 16px; font-weight:700; font-size:15px; cursor:pointer; text-decoration:none; }
+  .zip.flash { animation:flash .9s ease-out; }
+  .newjob { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 16px; font-size:15px; cursor:pointer; }
+  .one { border-top:1px solid var(--line); padding:14px 0 4px; margin-top:10px; opacity:0; animation:in .3s ease-out forwards; }
+  .one h3 { margin:0 0 8px; font-size:15px; overflow-wrap:anywhere; }
+  .one h3 small { color:var(--sub); font-weight:400; }
+  .dls { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  a.dl { display:flex; align-items:center; gap:10px; border:1px solid #bbf7d0; background:var(--ok-l); border-radius:12px; padding:10px 12px; text-decoration:none; transition:transform .12s, box-shadow .12s; }
+  a.dl:hover { transform:translateY(-1px); box-shadow:0 3px 10px rgba(0,0,0,.07); }
+  a.dl .big { font-weight:800; color:var(--ok); font-size:16px; }
+  a.dl .small { font-size:12px; color:var(--sub); overflow-wrap:anywhere; }
+  a.dl.bc { border-color:#c7d2fe; background:#eef2ff; } a.dl.bc .big { color:#3730a3; } a.dl.bc .ico { background:#e0e7ff; color:#3730a3; }
+  .sum { font-size:14px; margin-top:8px; }
+  .bad { color:var(--err); font-weight:700; }
   details { margin-top:12px; }
   pre { white-space:pre-wrap; font-size:12.5px; background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:12px; max-height:360px; overflow:auto; }
   .note { font-size:13px; color:var(--sub); }
-  .hidden { display:none; }
+  .hidden { display:none !important; }
+  @keyframes in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+  @keyframes out { to { opacity:0; transform:translateX(20px); height:0; padding-top:0; padding-bottom:0; margin-top:0; } }
+  @keyframes flash { 0% { box-shadow:0 0 0 0 rgba(21,128,61,.5); } 100% { box-shadow:0 0 0 12px rgba(21,128,61,0); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .one { opacity:1; } }
+  @media (max-width:560px) { .dls { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <main>
   <h1>📦 쿠팡 발주서 정리</h1>
 
-  <div class="card">
-    <p class="step"><span class="num">1</span>쿠팡 발주 파일 올리기</p>
-    <div id="drop" class="drop">여기를 눌러 파일을 고르거나, 파일을 끌어다 놓으세요</div>
-    <input id="file" type="file" accept=".xlsx" multiple class="hidden">
-    <ul id="files" class="files"></ul>
+  <div id="setup">
+    <div class="card">
+      <p class="step"><span class="num">1</span>쿠팡 발주 파일 올리기</p>
+      <div id="drop" class="drop">여기를 눌러 파일을 고르거나, 화면 어디에든 끌어다 놓으세요</div>
+      <input id="file" type="file" accept=".xlsx" multiple class="hidden">
+      <ul id="files" class="files"></ul>
+      <div id="notices"></div>
+    </div>
+
+    <div class="card">
+      <div class="fold"><span><b>박스 이름 앞 날짜</b> · <span id="dateNow"></span></span><a id="dateOpen">바꾸기</a></div>
+      <div id="dateOpts" class="hidden" style="margin-top:10px">
+        <label class="opt"><input type="radio" name="d" value="auto"> 오늘 날짜 (<span id="today"></span>)</label>
+        <label class="opt"><input type="radio" name="d" value="등록일"> 쿠팡 발주등록일 (등록일이 섞이면 가장 빠른 날)</label>
+        <label class="opt"><input type="radio" name="d" value="custom"> 직접 입력 <input id="custom" type="text" placeholder="1218" maxlength="4" inputmode="numeric"></label>
+      </div>
+    </div>
+
+    <button id="go" class="go" disabled><div class="bar" id="bar"></div><span id="goText">발주서 만들기</span></button>
+    <div id="status" class="status">프로그램을 준비하는 중입니다… (처음 한 번은 20~40초 걸릴 수 있어요)</div>
+    <ul id="prog" class="prog"></ul>
   </div>
 
-  <div class="card">
-    <p class="step"><span class="num">2</span>박스 이름 앞 날짜</p>
-    <label class="opt"><input type="radio" name="d" value="auto" checked> 오늘 날짜 (<span id="today"></span>)</label>
-    <label class="opt"><input type="radio" name="d" value="등록일"> 쿠팡 발주등록일 (등록일이 섞이면 가장 빠른 날)</label>
-    <label class="opt"><input type="radio" name="d" value="custom"> 직접 입력 <input id="custom" type="text" placeholder="1218" maxlength="4" inputmode="numeric"></label>
-  </div>
-
-  <button id="go" class="go" disabled>발주서 만들기</button>
-  <div id="status" class="status">프로그램을 준비하는 중입니다… (처음 한 번은 20~40초 걸릴 수 있어요)</div>
+  <div id="done" class="card fold hidden"><span id="doneSum"></span><a id="back">다시 보기</a></div>
+  <div id="banner"></div>
 
   <div id="result" class="card hidden">
-    <p class="step"><span class="num">3</span>결과</p>
+    <div class="res-top">
+      <p class="step" style="margin:0"><span class="num">✓</span>결과</p>
+      <div class="btns"><button id="newJob" class="newjob">새 작업</button><a id="zip" class="zip hidden">⬇ 전부 한 번에 받기 (.zip)</a></div>
+    </div>
     <div id="outs"></div>
     <details id="logbox" class="hidden"><summary>작업 기록 전체 보기</summary><pre id="log"></pre></details>
   </div>
@@ -76,16 +117,39 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
+const DATE_COLORS = ['FFD1D1', 'CCF2F2', 'E8DCF7', 'F0E2D0', 'E3F4C8', 'FFE0EF', 'E7E7E7', 'FFE3C2', 'D3E4FF', 'D5F2E3', 'F6F0B8', 'F2D9E6'];  // build.py와 같은 색
 $('today').textContent = TODAY;
-let py = null, picked = [];
+let py = null, picked = [], seq = 0, busy = false;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])); }
+const md = d => /^\d{8}$/.test(d) ? `${d.slice(4, 6)}/${d.slice(6, 8)}` : (d || '입고일 없음');
 
 function setStatus(t, cls) { const s = $('status'); s.textContent = t; s.style.color = cls === 'err' ? 'var(--err)' : ''; }
-function refresh() { $('go').disabled = !(py && picked.length); }
 
+// ---- 박스 이름 앞 날짜: 지난번 선택 기억 ----
+const SAVED = (() => { try { return JSON.parse(localStorage.getItem('dateMode') || '{}'); } catch (e) { return {}; } })();
+(document.querySelector(`input[name=d][value="${SAVED.m || 'auto'}"]`) || document.querySelector('input[name=d]')).checked = true;
+if (SAVED.c) $('custom').value = SAVED.c;
+function dateText() {
+  const m = document.querySelector('input[name=d]:checked').value;
+  return m === 'auto' ? `오늘 날짜 (${TODAY})` : m === '등록일' ? '쿠팡 발주등록일' : `직접 입력 (${$('custom').value || '?'})`;
+}
+function saveDate() {
+  try { localStorage.setItem('dateMode', JSON.stringify({ m: document.querySelector('input[name=d]:checked').value, c: $('custom').value.trim() })); } catch (e) {}
+  $('dateNow').textContent = dateText();
+}
+document.querySelectorAll('input[name=d]').forEach(r => r.onchange = saveDate);
+$('custom').oninput = () => { document.querySelector('input[name=d][value=custom]').checked = true; saveDate(); };
+$('custom').onfocus = () => { document.querySelector('input[name=d][value=custom]').checked = true; saveDate(); };
+$('dateOpen').onclick = () => $('dateOpts').classList.toggle('hidden');
+saveDate();
+
+// ---- 준비 ----
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});   // 두 번째부터 빨리 켜지게 (프로그램 파일 저장)
 async function boot() {
   try {
     py = await loadPyodide({ indexURL: new URL('vendor/pyodide/', location.href).href });
@@ -103,46 +167,122 @@ async function boot() {
       py.FS.writeFile('/tool/' + f, await r.text());
     }
     setStatus('준비 완료. 파일을 올리고 [발주서 만들기]를 누르세요.');
+    for (const p of picked) if (!p.info) await readInfo(p);
   } catch (e) { setStatus('준비 실패: ' + e.message + ' (인터넷 연결을 확인하고 새로고침해 주세요)', 'err'); py = null; }
-  refresh();
+  render();
 }
 
-function showFiles() {
-  $('files').innerHTML = picked.map((f, i) => `<li><span>${i + 1}. ${esc(f.name)}</span><button class="del" data-i="${i}" title="목록에서 빼기">삭제</button></li>`).join('');
-  refresh();
+// ---- 올린 파일 훑어보기 (발주등록일·센터·장수·입고일) ----
+async function readInfo(p) {
+  try {
+    py.FS.mkdirTree('/peek');
+    const path = '/peek/f' + p.id + '.xlsx';
+    py.FS.writeFile(path, new Uint8Array(await p.file.arrayBuffer()));
+    py.globals.set('PEEK', path);
+    const txt = py.runPython(`
+import sys, json, warnings
+if '/tool' not in sys.path: sys.path.insert(0, '/tool')
+import info as _info
+with warnings.catch_warnings():
+    warnings.simplefilter('ignore')
+    _r = _info.info(PEEK)
+json.dumps(_r, ensure_ascii=False)
+`);
+    py.FS.unlink(path);
+    p.info = JSON.parse(txt);
+  } catch (e) { p.info = { error: '파일을 읽지 못했습니다: ' + e.message }; }
+  render();
 }
-function addFiles(list) {
-  for (const f of list) if (f.name.toLowerCase().endsWith('.xlsx') && !picked.some(p => p.name === f.name && p.size === f.size)) picked.push(f);
-  showFiles();
+
+function checkFiles() {
+  // 같은 발주번호가 앞 파일에 있으면 중복, 여러 파일에 같은 센터·입고일이 있으면 안내
+  const seenPo = new Set();
+  for (const p of picked) {
+    p.dup = false;
+    if (!p.info || p.info.error) continue;
+    if (p.info.pos.some(x => seenPo.has(x))) p.dup = true; else p.info.pos.forEach(x => seenPo.add(x));
+  }
+  const cnt = {};
+  picked.filter(p => p.info && !p.info.error && !p.dup).forEach(p => p.info.pairs.forEach(k => cnt[k] = (cnt[k] || 0) + 1));
+  return Object.keys(cnt).filter(k => cnt[k] > 1).map(k => { const [c, d] = k.split('|'); return `${c} · ${md(d)}`; });
+}
+
+function render() {
+  const shared = checkFiles();
+  $('files').innerHTML = picked.map((p, i) => {
+    const f = p.info; let t, sub, e = '';
+    if (!f) { t = esc(p.file.name); sub = py ? '파일 읽는 중…' : '프로그램 준비가 끝나면 파일을 읽습니다…'; }
+    else if (f.error) { t = esc(p.file.name); sub = ''; e = esc(f.error); }
+    else {
+      t = `발주등록일 ${f.reg ? md(f.reg) : '없음'} · 센터 ${f.centers}곳 · ${f.qty.toLocaleString()}장`;
+      sub = '입고 ' + f.dates.map((d, k) => `<span class="chip" style="background:#${f.dates.length > 1 ? DATE_COLORS[k % 12] : 'e5e7eb'}">${md(d)}</span>`).join('') + ' · ' + esc(p.file.name);
+      if (p.dup) e = '⚠ 위에 같은 발주 파일이 이미 있습니다 (발주번호 같음)';
+    }
+    const bad = e ? ' prob' : '', nw = p.fresh ? ' new' : '';
+    return `<li class="${bad}${nw}"><div class="ico">XLSX</div><div class="meta"><div class="t">${t}</div>${sub ? `<div class="s">${sub}</div>` : ''}${e ? `<div class="e">${e}</div>` : ''}</div><button class="del" data-id="${p.id}" title="목록에서 빼기">삭제</button></li>`;
+  }).join('');
+  picked.forEach(p => p.fresh = false);
+  $('notices').innerHTML = shared.length ? `<div class="notice">💡 <b>${shared.map(esc).join(', ')}</b> — 여러 파일에 같은 센터·입고일이 있습니다. 파일마다 박스를 따로 계산하므로, 합쳐서 9박스가 넘는지 확인하세요.</div>` : '';
+  const bad = picked.some(p => p.dup || (p.info && p.info.error));
+  const reading = picked.some(p => !p.info);
+  $('go').disabled = busy || !py || !picked.length || bad || reading;
+  if (!busy) $('goText').textContent = bad ? '문제 있는 파일을 먼저 삭제해 주세요' : reading && py ? '파일 읽는 중…' : picked.length ? `발주서 만들기 (파일 ${picked.length}개)` : '발주서 만들기';
+}
+
+async function addFiles(list) {
+  const added = [];
+  for (const f of list) {
+    if (!f.name.toLowerCase().endsWith('.xlsx')) { setStatus(`${f.name}: 엑셀(.xlsx) 파일만 올릴 수 있습니다.`, 'err'); continue; }
+    if (picked.some(p => p.file.name === f.name && p.file.size === f.size && p.file.lastModified === f.lastModified)) continue;
+    const p = { id: ++seq, file: f, info: null, fresh: true }; picked.push(p); added.push(p);
+  }
+  render();
+  if (py) for (const p of added) await readInfo(p);
 }
 $('files').onclick = e => {
-  const b = e.target.closest('button.del'); if (!b) return;
-  picked.splice(Number(b.dataset.i), 1); showFiles();
+  const b = e.target.closest('button.del'); if (!b || busy) return;
+  b.closest('li').classList.add('out');
+  setTimeout(() => { picked = picked.filter(p => p.id !== Number(b.dataset.id)); render(); }, 200);
 };
-const drop = $('drop');
-drop.onclick = () => $('file').click();
+$('drop').onclick = () => $('file').click();
 $('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
-drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
-drop.ondragleave = () => drop.classList.remove('on');
-drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); addFiles(e.dataTransfer.files); };
+// 화면 어디에 끌어다 놓아도 올라감
+let dragN = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dragN++; document.body.classList.add('dragging'); });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
+  if (busy) return;
+  if (!$('setup').classList.contains('hidden')) addFiles(e.dataTransfer.files);
+  else { newJob(); addFiles(e.dataTransfer.files); }
+});
 
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])); }
-
+// ---- 만들기 ----
 $('go').onclick = async () => {
   let d = document.querySelector('input[name=d]:checked').value;
-  if (d === 'custom') { d = $('custom').value.trim(); if (!/^\d{4}$/.test(d)) { setStatus('직접 입력은 숫자 4자리(예: 1218)로 적어 주세요.', 'err'); return; } }
-  $('go').disabled = true; $('result').classList.add('hidden');
-  $('outs').innerHTML = ''; $('log').textContent = '';
-  const used = new Set(); let nOk = 0;
+  if (d === 'custom') { d = $('custom').value.trim(); if (!/^\d{4}$/.test(d)) { $('dateOpts').classList.remove('hidden'); setStatus('직접 입력은 숫자 4자리(예: 1218)로 적어 주세요.', 'err'); return; } }
+  busy = true; render();
+  $('result').classList.add('hidden'); $('outs').innerHTML = ''; $('log').textContent = ''; $('banner').innerHTML = '';
+  $('zip').classList.add('hidden');
+  const used = new Set(), made = []; let nOk = 0;
   const uniq = n => { let k = 2, m = n; while (used.has(m)) m = n.replace(/(\.[^.]+)$/, `_${k++}$1`); used.add(m); return m; };
   // 파일마다 따로 발주서·바코드 파일을 만듦 (사용자 12/18)
-  const list = picked.slice();   // 만드는 동안 목록을 고쳐도 영향 없게
+  const list = picked.slice();
+  const label = p => p.info && p.info.reg ? `${md(p.info.reg)} 발주` : p.file.name;
+  $('prog').innerHTML = list.map((p, i) => `<li id="pg${i}">⏳ ${esc(label(p))} 기다리는 중</li>`).join('');
+  setStatus('');
   for (let i = 0; i < list.length; i++) {
-    const f = list[i];
-    setStatus(`만드는 중입니다… (${i + 1}/${list.length}) ${f.name}`);
-    const box = document.createElement('div'); box.className = 'one';
-    box.innerHTML = `<h3>${i + 1}. ${esc(f.name)}</h3>`;
+    const p = list[i], f = p.file;
+    $('goText').textContent = `만드는 중… (${i + 1}/${list.length})`;
+    $('bar').style.width = ((i + 0.3) / list.length * 100) + '%';
+    $('pg' + i).textContent = `⏳ ${label(p)} 만드는 중…`;
+    await wait(30);   // 화면이 바뀐 걸 먼저 보여 줌
+    const box = document.createElement('div'); box.className = 'one'; box.style.animationDelay = (i * 0.12) + 's';
+    const fi = p.info || {};
+    box.innerHTML = `<h3>${esc(label(p))}${fi.dates ? ` <small>· 입고 ${fi.dates.map(md).join(', ')} · ${fi.qty.toLocaleString()}장 · ${esc(f.name)}</small>` : ''}</h3>`;
     $('outs').appendChild(box);
+    let ok = false;
     try {
       py.FS.mkdirTree('/in'); py.FS.mkdirTree('/out');
       for (const x of py.FS.readdir('/in')) if (x[0] !== '.') py.FS.unlink('/in/' + x);
@@ -168,30 +308,61 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
       const outs = py.FS.readdir('/out').filter(x => x[0] !== '.');
       if (err || !outs.length) {
         box.innerHTML += `<p class="bad">발주서를 만들지 못했습니다.</p><pre>${esc(err || '결과 파일 없음')}</pre>`;
-        continue;
+      } else {
+        // 파일 이름: 발주등록일_쿠팡발주서(입고일입고) — 예: 261228_쿠팡발주서(1231입고)
+        const nm = (log.split('\n').find(l => l.startsWith('파일이름: ')) || '').slice(6).split('|');
+        const reg = nm[0] || '', arr = nm[1] ? `(${nm[1]}입고)` : '';
+        const dls = document.createElement('div'); dls.className = 'dls';
+        outs.sort((a, b) => a.length - b.length).forEach(x => {
+          const isBc = x.includes('_바코드'); const ext = x.slice(x.lastIndexOf('.'));
+          const bytes = py.FS.readFile('/out/' + x);
+          const name = uniq(`${reg}_${isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
+          made.push({ name, bytes, reg });
+          const a = document.createElement('a'); a.className = 'dl' + (isBc ? ' bc' : '');
+          a.href = URL.createObjectURL(new Blob([bytes], {type: 'application/octet-stream'})); a.download = name;
+          a.innerHTML = `<div class="ico">${isBc ? '||||' : 'XLSX'}</div><div><div class="big">${isBc ? '바코드' : '발주서'}</div><div class="small">${esc(name)}</div></div>`;
+          dls.appendChild(a);
+        });
+        box.appendChild(dls);
+        const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
+        ok = true; nOk++;
       }
-      // 파일 이름: 발주등록일_쿠팡발주서(입고일입고) — 예: 261228_쿠팡발주서(1231입고)
-      const nm = (log.split('\n').find(l => l.startsWith('파일이름: ')) || '').slice(6).split('|');
-      const reg = nm[0] || '', arr = nm[1] ? `(${nm[1]}입고)` : '';
-      const dl = document.createElement('div'); dl.className = 'dl';
-      outs.sort((a, b) => a.length - b.length).forEach(x => {
-        const isBc = x.includes('_바코드'); const ext = x.slice(x.lastIndexOf('.'));
-        const blob = new Blob([py.FS.readFile('/out/' + x)], {type: 'application/octet-stream'});
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-        a.download = uniq(`${reg}_${isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
-        a.textContent = '⬇ ' + a.download;
-        dl.appendChild(a);
-      });
-      box.appendChild(dl);
-      const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
-      nOk++;
     } catch (e) { box.innerHTML += `<p class="bad">오류: ${esc(e.message)}</p>`; }
+    $('pg' + i).textContent = `${ok ? '✅' : '❌'} ${label(p)} ${ok ? '완료' : '실패'}`;
+    $('bar').style.width = ((i + 1) / list.length * 100) + '%';
   }
-  $('result').classList.remove('hidden');
+  // 전부 한 번에 받기 (.zip)
+  if (made.length) {
+    try {
+      py.FS.mkdirTree('/zip');
+      for (const x of py.FS.readdir('/zip')) if (x[0] !== '.') py.FS.unlink('/zip/' + x);
+      made.forEach((m, k) => py.FS.writeFile(`/zip/${k}`, m.bytes));
+      py.globals.set('ZNAMES', py.toPy(made.map(m => m.name)));
+      py.runPython(`
+import zipfile
+with zipfile.ZipFile('/zip/all.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    for k, n in enumerate(ZNAMES):
+        z.write(f'/zip/{k}', n)
+`);
+      const regs = made.map(m => m.reg).filter(Boolean).sort();
+      const z = $('zip');
+      z.href = URL.createObjectURL(new Blob([py.FS.readFile('/zip/all.zip')], {type: 'application/zip'}));
+      z.download = `${regs[0] || ''}_쿠팡발주_전체(${made.length}개 파일).zip`.replace(/^_/, '');
+      z.classList.remove('hidden');
+      setTimeout(() => z.classList.add('flash'), 350); setTimeout(() => z.classList.remove('flash'), 1300);
+    } catch (e) { $('log').textContent += 'zip 만들기 실패: ' + e.message + '\n'; }
+  }
+  busy = false;
   $('logbox').classList.toggle('hidden', nOk === list.length);
-  if (nOk === list.length) setStatus(`완료되었습니다. 파일 ${nOk}개를 정리했습니다. 내려받으세요.`);
-  else setStatus(`${list.length}개 중 ${list.length - nOk}개를 만들지 못했습니다. 아래 내용을 확인해 주세요.`, 'err');
-  refresh();
+  $('setup').classList.add('hidden'); $('done').classList.remove('hidden');
+  $('doneSum').innerHTML = `<b>올린 파일 ${list.length}개</b> · 박스 이름 날짜: ${esc(dateText())}`;
+  $('banner').innerHTML = nOk === list.length
+    ? `<div class="banner ok">✅ 완료 · 파일 ${nOk}개 정리됨 — 아래에서 받으세요</div>`
+    : `<div class="banner err">⚠ ${list.length}개 중 ${list.length - nOk}개를 만들지 못했습니다. 아래 내용을 확인해 주세요.</div>`;
+  $('result').classList.remove('hidden');
+  $('bar').style.width = '0';
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 
 function summary(log) {
@@ -202,6 +373,16 @@ function summary(log) {
   L.filter(l => l.startsWith('!!')).forEach(l => h += `<p class="bad">${esc(l)}</p>`);
   return h;
 }
+
+$('back').onclick = () => $('setup').classList.toggle('hidden');
+function newJob() {
+  picked = []; $('prog').innerHTML = ''; $('outs').innerHTML = ''; $('banner').innerHTML = ''; $('log').textContent = '';
+  $('setup').classList.remove('hidden'); $('done').classList.add('hidden'); $('result').classList.add('hidden');
+  setStatus(py ? '준비 완료. 파일을 올리고 [발주서 만들기]를 누르세요.' : '프로그램을 준비하는 중입니다…');
+  render();
+}
+$('newJob').onclick = () => { newJob(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+render();
 boot();
 </script>
 </body>
