@@ -165,7 +165,7 @@ for src in ([] if EDIT else srcs):
 def arr_label(d): return f'{d[4:6]}/{d[6:8]}' if len(d) == 8 and d.isdigit() else ARRIVE
 DATES = list(OrderedDict.fromkeys(row_date[id(r)] for r in rows))
 # 입고예정일이 2개 이상이면 날짜 칸을 날짜마다 다른 색으로 (사용자 12/18). 상품 칸 색과 겹치지 않는 색, 빠른 날짜부터
-DATE_COLORS = ['FF9999', '66CCCC', 'CC99FF', 'C9A27E', '99CC00', 'FF99CC', 'A6A6A6', 'FFCC00', '5B9BD5', 'F4B183', '70AD47', 'FFE699']
+DATE_COLORS = ['FFD1D1', 'CCF2F2', 'E8DCF7', 'F0E2D0', 'E3F4C8', 'FFE0EF', 'E7E7E7', 'FFE3C2', 'D3E4FF', 'D5F2E3', 'F6F0B8', 'F2D9E6']   # 연한 색 (사용자 12/18), 상품 칸 색과 같은 색은 쓰지 않음
 DATE_FILL = {d: PatternFill('solid', fgColor=DATE_COLORS[k % len(DATE_COLORS)])
              for k, d in enumerate(sorted(DATES))} if len(DATES) > 1 else {}
 def paint_date(c, d):
@@ -697,6 +697,11 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zo:
 shutil.rmtree(tmp)
 for t, q, f in box_log: print(f'  {t:<26}{q:>4}장  박스 적재 {f*100:5.1f}%')
 print(f'행 {N}개, 총 발주수량 {total}, 확인필요 {len(flags)}건')
+# 사이트 파일 이름용: 발주등록일(가장 빠른, YYMMDD) | 입고일 MMDD (빠른 순). 예: 261228_쿠팡발주서(1231입고)
+import datetime as _dtn
+_reg0 = min(row_reg.values()) if row_reg else _dtn.date.today().strftime('%Y%m%d')
+_arr = sorted(d for d in DATES if len(d) == 8 and d.isdigit())
+print(f"파일이름: {_reg0[2:8]}|{'·'.join(d[4:8] for d in _arr)}")
 for f in flags: print('  -', f[0], '|', f[1])
 
 # ---------- 바코드 업로드용 파일 (사용자 예시 '쿠팡_바코드_예시.xls' 양식 그대로, barcode_xls.py) ----------

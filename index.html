@@ -18,7 +18,13 @@
   .drop { border:2px dashed #c7cdd6; border-radius:12px; padding:26px; text-align:center; cursor:pointer; color:var(--sub); transition:.15s; }
   .drop.on { border-color:var(--accent); background:#eff4ff; color:var(--ink); }
   .files { margin:10px 0 0; padding:0; list-style:none; }
-  .files li { padding:6px 10px; background:#f3f4f6; border-radius:8px; margin-top:6px; font-size:14px; }
+  .files li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:6px 6px 6px 10px; background:#f3f4f6; border-radius:8px; margin-top:6px; font-size:14px; }
+  .files li span { overflow-wrap:anywhere; }
+  .files button.del { flex:none; border:1px solid #fecaca; background:#fff; color:var(--err); border-radius:8px; padding:3px 10px; font-size:13px; cursor:pointer; }
+  .files button.del:hover { background:#fef2f2; }
+  .one { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
+  .one:first-child { border-top:0; padding-top:0; margin-top:0; }
+  .one h3 { font-size:15px; margin:0 0 6px; overflow-wrap:anywhere; }
   label.opt { display:flex; gap:8px; align-items:center; padding:6px 0; cursor:pointer; }
   input[type=text] { padding:6px 10px; border:1px solid var(--line); border-radius:8px; width:90px; font-size:15px; }
   button.go { width:100%; padding:14px; font-size:17px; font-weight:700; border:0; border-radius:12px; background:var(--accent); color:#fff; cursor:pointer; }
@@ -41,11 +47,10 @@
 <body>
 <main>
   <h1>📦 쿠팡 발주서 정리</h1>
-  <p class="lead">쿠팡에서 받은 발주 파일을 올리면 발주서(엑셀)와 바코드 파일(.xls)을 만들어 드립니다.</p>
 
   <div class="card">
     <p class="step"><span class="num">1</span>쿠팡 발주 파일 올리기</p>
-    <div id="drop" class="drop">여기를 눌러 파일을 고르거나, 파일을 끌어다 놓으세요<br><span class="note">PO_FOR_CONFIRM….xlsx · 추가 발주 파일이 있으면 같이 올리면 한 발주서로 합쳐집니다</span></div>
+    <div id="drop" class="drop">여기를 눌러 파일을 고르거나, 파일을 끌어다 놓으세요</div>
     <input id="file" type="file" accept=".xlsx" multiple class="hidden">
     <ul id="files" class="files"></ul>
   </div>
@@ -62,8 +67,7 @@
 
   <div id="result" class="card hidden">
     <p class="step"><span class="num">3</span>결과</p>
-    <div id="dl" class="dl"></div>
-    <div id="sum" class="sum"></div>
+    <div id="outs"></div>
     <details><summary>작업 기록 전체 보기</summary><pre id="log"></pre></details>
   </div>
 
@@ -103,11 +107,18 @@ async function boot() {
   refresh();
 }
 
-function addFiles(list) {
-  for (const f of list) if (f.name.toLowerCase().endsWith('.xlsx') && !picked.some(p => p.name === f.name && p.size === f.size)) picked.push(f);
-  $('files').innerHTML = picked.map((f, i) => `<li>${i + 1}. ${f.name.replace(/[<>&]/g, '')}</li>`).join('');
+function showFiles() {
+  $('files').innerHTML = picked.map((f, i) => `<li><span>${i + 1}. ${esc(f.name)}</span><button class="del" data-i="${i}" title="목록에서 빼기">삭제</button></li>`).join('');
   refresh();
 }
+function addFiles(list) {
+  for (const f of list) if (f.name.toLowerCase().endsWith('.xlsx') && !picked.some(p => p.name === f.name && p.size === f.size)) picked.push(f);
+  showFiles();
+}
+$('files').onclick = e => {
+  const b = e.target.closest('button.del'); if (!b) return;
+  picked.splice(Number(b.dataset.i), 1); showFiles();
+};
 const drop = $('drop');
 drop.onclick = () => $('file').click();
 $('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
@@ -115,22 +126,31 @@ drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); };
 drop.ondragleave = () => drop.classList.remove('on');
 drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); addFiles(e.dataTransfer.files); };
 
-function esc(s) { return s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c])); }
 
 $('go').onclick = async () => {
   let d = document.querySelector('input[name=d]:checked').value;
   if (d === 'custom') { d = $('custom').value.trim(); if (!/^\d{4}$/.test(d)) { setStatus('직접 입력은 숫자 4자리(예: 1218)로 적어 주세요.', 'err'); return; } }
-  $('go').disabled = true; $('result').classList.add('hidden'); setStatus('만드는 중입니다…');
-  try {
-    py.FS.mkdirTree('/in'); py.FS.mkdirTree('/out');
-    for (const f of py.FS.readdir('/in')) if (f[0] !== '.') py.FS.unlink('/in/' + f);
-    for (const f of py.FS.readdir('/out')) if (f[0] !== '.') py.FS.unlink('/out/' + f);
-    const ins = [];
-    for (let i = 0; i < picked.length; i++) { const p = '/in/' + (i + 1) + '_' + picked[i].name.replace(/[\/\\]/g, '_'); py.FS.writeFile(p, new Uint8Array(await picked[i].arrayBuffer())); ins.push(p); }
-    const m = picked.length === 1 && picked[0].name.match(/PO_FOR_CONFIRM(\d+)/);
-    const base = '쿠팡발주서_' + (m ? m[1] : (d === 'auto' || d === '등록일' ? TODAY : d));
-    py.globals.set('ARGS', py.toPy(['build.py', '/out/' + base + '.xlsx', d, 'auto', ...ins]));
-    const res = py.runPython(`
+  $('go').disabled = true; $('result').classList.add('hidden');
+  $('outs').innerHTML = ''; $('log').textContent = '';
+  const used = new Set(); let nOk = 0;
+  const uniq = n => { let k = 2, m = n; while (used.has(m)) m = n.replace(/(\.[^.]+)$/, `_${k++}$1`); used.add(m); return m; };
+  // 파일마다 따로 발주서·바코드 파일을 만듦 (사용자 12/18)
+  const list = picked.slice();   // 만드는 동안 목록을 고쳐도 영향 없게
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    setStatus(`만드는 중입니다… (${i + 1}/${list.length}) ${f.name}`);
+    const box = document.createElement('div'); box.className = 'one';
+    box.innerHTML = `<h3>${i + 1}. ${esc(f.name)}</h3>`;
+    $('outs').appendChild(box);
+    try {
+      py.FS.mkdirTree('/in'); py.FS.mkdirTree('/out');
+      for (const x of py.FS.readdir('/in')) if (x[0] !== '.') py.FS.unlink('/in/' + x);
+      for (const x of py.FS.readdir('/out')) if (x[0] !== '.') py.FS.unlink('/out/' + x);
+      const inp = '/in/src.xlsx';
+      py.FS.writeFile(inp, new Uint8Array(await f.arrayBuffer()));
+      py.globals.set('ARGS', py.toPy(['build.py', '/out/result.xlsx', d, 'auto', inp]));
+      const [log, err] = py.runPython(`
 import sys, io, runpy, contextlib, traceback
 if '/tool' not in sys.path: sys.path.insert(0, '/tool')
 sys.argv = list(ARGS)
@@ -144,25 +164,32 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         err = traceback.format_exc()
 (buf.getvalue(), err)
 `).toJs();
-    const [log, err] = res;
-    $('log').textContent = log + (err ? '\n' + err : '');
-    const outs = py.FS.readdir('/out').filter(f => f[0] !== '.');
-    if (err || !outs.length) {
-      $('dl').innerHTML = ''; $('sum').innerHTML = `<p class="bad">발주서를 만들지 못했습니다.</p><pre>${esc(err || '결과 파일 없음')}</pre>`;
-      $('result').classList.remove('hidden'); setStatus('실패했습니다. 아래 내용을 확인해 주세요.', 'err');
-    } else {
-      $('dl').innerHTML = '';
-      outs.sort((a, b) => a.length - b.length).forEach(f => {
-        const blob = new Blob([py.FS.readFile('/out/' + f)], {type: 'application/octet-stream'});
-        // 내려받는 파일 이름은 영문 (일부 브라우저가 한글 이름을 'download'로 바꿔 버림)
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.replace('쿠팡발주서_', 'coupang_').replace('_바코드', '_barcode');
-        a.textContent = '⬇ ' + (f.includes('_바코드') ? '바코드 파일' : '발주서') + ' (' + a.download + ')';
-        $('dl').appendChild(a);
+      $('log').textContent += `===== ${f.name} =====\n` + log + (err ? '\n' + err : '') + '\n';
+      const outs = py.FS.readdir('/out').filter(x => x[0] !== '.');
+      if (err || !outs.length) {
+        box.innerHTML += `<p class="bad">발주서를 만들지 못했습니다.</p><pre>${esc(err || '결과 파일 없음')}</pre>`;
+        continue;
+      }
+      // 파일 이름: 발주등록일_쿠팡발주서(입고일입고) — 예: 261228_쿠팡발주서(1231입고)
+      const nm = (log.split('\n').find(l => l.startsWith('파일이름: ')) || '').slice(6).split('|');
+      const reg = nm[0] || '', arr = nm[1] ? `(${nm[1]}입고)` : '';
+      const dl = document.createElement('div'); dl.className = 'dl';
+      outs.sort((a, b) => a.length - b.length).forEach(x => {
+        const isBc = x.includes('_바코드'); const ext = x.slice(x.lastIndexOf('.'));
+        const blob = new Blob([py.FS.readFile('/out/' + x)], {type: 'application/octet-stream'});
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = uniq(`${reg}_${isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
+        a.textContent = '⬇ ' + a.download;
+        dl.appendChild(a);
       });
-      $('sum').innerHTML = summary(log);
-      $('result').classList.remove('hidden'); setStatus('완료되었습니다. 파일을 내려받으세요.');
-    }
-  } catch (e) { setStatus('오류: ' + e.message, 'err'); }
+      box.appendChild(dl);
+      const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = summary(log); box.appendChild(sm);
+      nOk++;
+    } catch (e) { box.innerHTML += `<p class="bad">오류: ${esc(e.message)}</p>`; }
+  }
+  $('result').classList.remove('hidden');
+  if (nOk === list.length) setStatus(`완료되었습니다. 파일 ${nOk}개를 정리했습니다. 내려받으세요.`);
+  else setStatus(`${list.length}개 중 ${list.length - nOk}개를 만들지 못했습니다. 아래 내용을 확인해 주세요.`, 'err');
   refresh();
 };
 
