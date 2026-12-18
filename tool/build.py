@@ -284,13 +284,18 @@ TOT_N = f"'나염'!B{r_}"
 row_items2.append('<i t="grand"><x/></i>')
 ref2 = f'A3:B{r_}'
 # 피벗 칸마다 테두리 (사용자 12/18: 선이 없으니 잘 안 보임). 셀에 직접 + 피벗 서식(dxf)에도 넣어 엑셀이 새로고침해도 유지
-_TB = Side(style='thin'); GRID = Border(left=_TB, right=_TB, top=_TB, bottom=_TB)
+_TB = Side(style='thin', color='000000'); GRID = Border(left=_TB, right=_TB, top=_TB, bottom=_TB)
 for _ws, _ref in ((ws_o, ref1), (ws_n, ref2)):
     for _row in _ws[_ref]:
         for _c in _row: _c.border = GRID
     for _c in (_ws['A1'], _ws['B1']): _c.border = GRID
 from openpyxl.styles.differential import DifferentialStyle
 GRID_DXF = wb._differential_styles.add(DifferentialStyle(border=GRID))
+# 엑셀은 열 때 피벗을 새로 고치며 칸 테두리를 지움 (사용자 12/18: 선이 또 안 나옴) -> 조건부 서식 테두리는 새로 고쳐도 남음
+from openpyxl.formatting.rule import FormulaRule as _FR
+for _ws, _ref in ((ws_o, ref1), (ws_n, ref2)):
+    _ws.conditional_formatting.add(_ref, _FR(formula=['TRUE'], border=GRID))
+    _ws.conditional_formatting.add('A1:B1', _FR(formula=['TRUE'], border=GRID))
 ws_n.column_dimensions['A'].width = 22; ws_n.column_dimensions['B'].width = 16
 ws_n.freeze_panes = 'A4'
 # ---------- 발주서: 물류센터(발주번호)별 블록, 박스 적재량 기준으로 나누기 ----------
