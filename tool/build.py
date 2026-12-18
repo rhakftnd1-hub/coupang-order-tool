@@ -274,6 +274,14 @@ cellfmt(ws_n.cell(r_, 1, '총합계'), True, fab_fill); cellfmt(ws_n.cell(r_, 2,
 TOT_N = f"'나염'!B{r_}"
 row_items2.append('<i t="grand"><x/></i>')
 ref2 = f'A3:B{r_}'
+# 피벗 칸마다 테두리 (사용자 12/18: 선이 없으니 잘 안 보임). 셀에 직접 + 피벗 서식(dxf)에도 넣어 엑셀이 새로고침해도 유지
+_TB = Side(style='thin'); GRID = Border(left=_TB, right=_TB, top=_TB, bottom=_TB)
+for _ws, _ref in ((ws_o, ref1), (ws_n, ref2)):
+    for _row in _ws[_ref]:
+        for _c in _row: _c.border = GRID
+    for _c in (_ws['A1'], _ws['B1']): _c.border = GRID
+from openpyxl.styles.differential import DifferentialStyle
+GRID_DXF = wb._differential_styles.add(DifferentialStyle(border=GRID))
 ws_n.column_dimensions['A'].width = 22; ws_n.column_dimensions['B'].width = 16
 ws_n.freeze_panes = 'A4'
 # ---------- 발주서: 물류센터(발주번호)별 블록, 박스 적재량 기준으로 나누기 ----------
@@ -619,6 +627,7 @@ def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci):
             + f'<colItems count="{len(ci)}">{"".join(ci)}</colItems>'
             '<pageFields count="1"><pageField fld="1" hier="-1"/></pageFields>'
             '<dataFields count="1"><dataField name="합계 : 발주수량" fld="5" baseField="0" baseItem="0" numFmtId="3"/></dataFields>'
+            f'<formats count="1"><format dxfId="{GRID_DXF}"><pivotArea type="all" dataOnly="0" outline="0" fieldPosition="0"/></format></formats>'
             f'{STYLE}</pivotTableDefinition>')
 am1 = {1: 'axisPage', 6: 'axisRow', 8: 'axisRow', 10: 'axisRow', 9: 'axisCol'}
 pt1 = ptable('피벗 테이블1', ref1, 2, ''.join(pfield(f, am1, sub0=(6,)) for f in range(12)), [6, 8, 10], row_items,
