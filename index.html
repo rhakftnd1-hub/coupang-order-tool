@@ -99,6 +99,15 @@
   .ilist { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
   .ilist td, .ilist th { border-top:1px solid var(--line); padding:7px 6px; text-align:left; vertical-align:top; }
   .ilist th { font-size:12px; color:var(--sub); font-weight:600; }
+  /* 작업 기록 (사용자 12/21) */
+  .hist-head { display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; user-select:none; font-size:17px; font-weight:700; }
+  .hist-head small { font-size:14px; color:var(--sub); font-weight:400; }
+  .hist-head .arrow { font-size:14px; color:var(--accent); font-weight:400; }
+  .hjob { border-top:1px solid var(--line); padding:12px 0 6px; }
+  .hjob .top { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .hjob .when { font-weight:700; overflow-wrap:anywhere; }
+  .hjob .when small, .hjob .when .note { color:var(--sub); font-weight:400; }
+  .hjob .dls { margin-top:8px; }
   .hidden { display:none !important; }
   @keyframes in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
   @keyframes out { to { opacity:0; transform:translateX(20px); height:0; padding-top:0; padding-bottom:0; margin-top:0; } }
@@ -146,7 +155,15 @@
     <details id="logbox" class="hidden"><summary>작업 기록 전체 보기</summary><pre id="log"></pre></details>
   </div>
 
-  <div class="foot"><p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송·저장되지 않습니다. 화면을 닫으면 사라집니다.</p>
+  <div id="hist" class="card">
+    <div class="hist-head" id="histHead" role="button" tabindex="0" aria-expanded="false"><span>📁 작업 기록 <small id="histN"></small></span><span class="arrow" id="histArrow">▸ 펼치기</span></div>
+    <div id="histBody" class="hidden">
+      <p class="note" style="margin:8px 0 0">그동안 만든 발주서·바코드 파일입니다. 이 컴퓨터의 이 브라우저에만 남고, 다른 컴퓨터에서는 보이지 않습니다.</p>
+      <div id="histList"></div>
+    </div>
+  </div>
+
+  <div class="foot"><p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송되지 않습니다. 만든 결과 파일만 위 '작업 기록'에 이 브라우저 안에 남습니다.</p>
     <a id="openList">📋 등록한 품목 보기</a></div>
 </main>
 
@@ -362,7 +379,7 @@ $('go').onclick = async () => {
     const fi = p.info || {};
     box.innerHTML = `<h3>${esc(label(p))}${fi.dates ? ` <small>· 입고 ${fi.dates.map(md).join(', ')} · ${fi.qty.toLocaleString()}장 · ${esc(f.name)}</small>` : ''}</h3>`;
     $('outs').appendChild(box);
-    let ok = false;
+    let ok = false; const saved = [];
     try {
       py.FS.mkdirTree('/in'); py.FS.mkdirTree('/out');
       for (const x of py.FS.readdir('/in')) if (x[0] !== '.') py.FS.unlink('/in/' + x);
@@ -399,14 +416,17 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
           const bytes = py.FS.readFile('/out/' + x);
           const name = uniq(`${reg}_${isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
           made.push(name);
+          const blob = new Blob([bytes], {type: 'application/octet-stream'}); saved.push({ name, bc: isBc, blob });
           const a = document.createElement('a'); a.className = 'dl' + (isBc ? ' bc' : '');
-          a.href = URL.createObjectURL(new Blob([bytes], {type: 'application/octet-stream'})); a.download = name;
+          a.href = URL.createObjectURL(blob); a.download = name;
           a.innerHTML = `<div class="ico">${isBc ? '||||' : 'XLSX'}</div><div><div class="big">${isBc ? '바코드' : '발주서'}</div><div class="small">${esc(name)}</div></div>`;
           dls.appendChild(a);
         });
         box.appendChild(dls);
         const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
         ok = true; nOk++;
+        try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, files: saved }); }
+        catch (e) { const w = document.createElement('p'); w.className = 'bad'; w.textContent = '작업 기록에 저장하지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; box.appendChild(w); }
       }
     } catch (e) { box.innerHTML += `<p class="bad">오류: ${esc(e.message)}</p>`; }
     $('pg' + i).textContent = `${ok ? '✅' : '❌'} ${label(p)} ${ok ? '완료' : '실패'}`;
@@ -663,6 +683,65 @@ $('iList').onclick = async e => {
   try { await saveItems(l => l.filter(y => y.name !== x.name), '품목 삭제: ' + x.name); openList(); $('lMsg').innerHTML = '<div class="msg ok">지웠습니다.</div>'; }
   catch (err) { $('lMsg').innerHTML = `<div class="msg err">지우지 못했습니다: ${esc(err.message)}</div>`; }
 };
+
+// ================= 작업 기록 (사용자 12/21) =================
+// 만든 발주서·바코드 파일을 이 브라우저(IndexedDB)에만 저장. 서버·저장소로는 보내지 않음 (저장소가 공개라서).
+let histDb = null, histUrls = [];
+function histOpen() {
+  return histDb || (histDb = new Promise((res, rej) => {
+    const r = indexedDB.open('coupang-history', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('jobs', { keyPath: 'id', autoIncrement: true });
+    r.onsuccess = () => res(r.result); r.onerror = () => { histDb = null; rej(r.error); };
+  }));
+}
+async function histTx(mode, fn) {
+  const db = await histOpen();
+  return new Promise((res, rej) => {
+    const t = db.transaction('jobs', mode), q = fn(t.objectStore('jobs'));
+    t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('저장 공간이 부족할 수 있습니다'));
+  });
+}
+async function histAdd(rec) {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // 브라우저가 마음대로 지우지 않게
+  await histTx('readwrite', s => s.add(rec)); histRender();
+}
+const histWhen = t => { const d = new Date(t); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+async function histRender() {
+  let list = [];
+  try { list = await histTx('readonly', s => s.getAll()); }
+  catch (e) { $('histN').textContent = ''; $('histList').innerHTML = `<p class="bad">작업 기록을 열 수 없습니다: ${esc(e.message)}</p>`; return; }
+  histUrls.forEach(u => URL.revokeObjectURL(u)); histUrls = [];
+  list.sort((a, b) => b.time - a.time);
+  $('histN').textContent = `(${list.length}건)`;
+  if (!list.length) { $('histList').innerHTML = '<p class="note">아직 기록이 없습니다. 발주서를 만들면 여기에 쌓입니다.</p>'; return; }
+  $('histList').innerHTML = '';
+  for (const r of list) {
+    const el = document.createElement('div'); el.className = 'hjob';
+    const sub = [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
+    el.innerHTML = `<div class="top"><div class="when">${esc(r.title)} <small>· 만든 때 ${histWhen(r.time)}</small><div class="note">${esc(sub)}</div></div><button class="del" data-id="${r.id}">삭제</button></div>`;
+    const dls = document.createElement('div'); dls.className = 'dls';
+    for (const f of r.files || []) {
+      const u = URL.createObjectURL(f.blob); histUrls.push(u);
+      const a = document.createElement('a'); a.className = 'dl' + (f.bc ? ' bc' : ''); a.href = u; a.download = f.name;
+      a.innerHTML = `<div class="ico">${f.bc ? '||||' : 'XLSX'}</div><div><div class="big">${f.bc ? '바코드' : '발주서'}</div><div class="small">${esc(f.name)}</div></div>`;
+      dls.appendChild(a);
+    }
+    el.appendChild(dls); $('histList').appendChild(el);
+  }
+}
+$('histList').onclick = async e => {
+  const b = e.target.closest('button.del'); if (!b) return;
+  if (!confirm('이 작업 기록을 지울까요? 기록에서 받은 파일(내 컴퓨터에 저장된 파일)은 지워지지 않습니다.')) return;
+  try { await histTx('readwrite', s => s.delete(+b.dataset.id)); } catch (err) { alert('지우지 못했습니다: ' + err.message); }
+  histRender();
+};
+function histToggle() {
+  const open = $('histBody').classList.toggle('hidden') === false;
+  $('histArrow').textContent = open ? '▾ 접기' : '▸ 펼치기'; $('histHead').setAttribute('aria-expanded', open);
+}
+$('histHead').onclick = histToggle;
+$('histHead').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); histToggle(); } };
+if (window.indexedDB) histRender(); else $('hist').classList.add('hidden');
 
 render();
 boot();
