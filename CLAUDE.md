@@ -19,6 +19,7 @@
 - `tool/order.py` 박스 기준표·박스 나누기·색상·이름 줄이기, `tool/parse.py` 상품명 분리, `tool/weights.py` 옷 무게(kg), `tool/barcode_xls.py` 바코드 .xls
 - `tool/info.py` 사이트에서 올린 파일을 미리 훑어 요약(발주등록일·센터·장수·입고일·발주번호)만 돌려줌
 - `tool/items.py` 사이트에서 등록한 새 품목(`tool/items.json`)을 읽음. 기존 규칙으로 옷 종류를 못 찾은 상품에만 씀. `items.json`은 사이트의 [새 품목 등록]이 담당자 열쇠로 `main`에 바로 저장함 (대표 결정 12/18, 이 파일만 예외)
+- 작업 기록: 사이트가 만든 결과 파일을 담당자 열쇠로 **비공개** 저장소 `coupang-order-history`의 `jobs/`·`index.json`에 바로 저장함 (대표 결정 12/21, 결과 파일을 저장하는 유일한 예외. 이 공개 저장소에는 여전히 넣지 않기)
 - `sw.js` 사이트가 두 번째부터 빨리 켜지게 `vendor/` 파일만 브라우저에 저장. `vendor/`를 바꾸면 안의 `CACHE` 이름을 올릴 것
 - `index.html` 사이트. 브라우저(Pyodide)에서 `tool/` 파일을 그대로 불러 실행함. `tool/`을 고치면 사이트도 바뀜.
 

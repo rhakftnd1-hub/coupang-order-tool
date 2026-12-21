@@ -158,12 +158,14 @@
   <div id="hist" class="card">
     <div class="hist-head" id="histHead" role="button" tabindex="0" aria-expanded="false"><span>📁 작업 기록 <small id="histN"></small></span><span class="arrow" id="histArrow">▸ 펼치기</span></div>
     <div id="histBody" class="hidden">
-      <p class="note" style="margin:8px 0 0">그동안 만든 발주서·바코드 파일입니다. 이 컴퓨터의 이 브라우저에만 남고, 다른 컴퓨터에서는 보이지 않습니다.</p>
+      <p class="note" style="margin:8px 0 0">모든 PC에서 만든 발주서·바코드 파일입니다. 비공개 기록 저장소에 보관되고, 담당자 열쇠가 있는 PC에서만 보입니다. <a id="histReload" style="color:var(--accent);cursor:pointer">새로 불러오기</a></p>
+      <div id="histKey" class="hidden" style="margin-top:8px"><input type="password" id="hTok" placeholder="github_pat_로 시작하는 열쇠" autocomplete="off" style="width:300px"> <button type="button" class="lnk" id="hTokSet">이 PC에 넣기</button></div>
+      <div id="histMsg"></div>
       <div id="histList"></div>
     </div>
   </div>
 
-  <div class="foot"><p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송되지 않습니다. 만든 결과 파일만 위 '작업 기록'에 이 브라우저 안에 남습니다.</p>
+  <div class="foot"><p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송되지 않습니다. 담당자 열쇠가 있는 PC는 만든 결과 파일을 비공개 기록 저장소(작업 기록)에 올립니다.</p>
     <a id="openList">📋 등록한 품목 보기</a></div>
 </main>
 
@@ -425,8 +427,13 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         box.appendChild(dls);
         const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
         ok = true; nOk++;
-        try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, files: saved }); }
-        catch (e) { const w = document.createElement('p'); w.className = 'bad'; w.textContent = '작업 기록에 저장하지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; box.appendChild(w); }
+        const hm = document.createElement('p'); hm.className = 'note'; box.appendChild(hm);
+        if (!tok()) hm.textContent = '담당자 열쇠가 없는 PC라서 작업 기록에 올리지 않았습니다. (파일은 위에서 받으세요)';
+        else {
+          hm.textContent = '작업 기록에 올리는 중…';
+          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
+          catch (e) { hm.className = 'bad'; hm.textContent = '작업 기록에 올리지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; }
+        }
       }
     } catch (e) { box.innerHTML += `<p class="bad">오류: ${esc(e.message)}</p>`; }
     $('pg' + i).textContent = `${ok ? '✅' : '❌'} ${label(p)} ${ok ? '완료' : '실패'}`;
@@ -671,8 +678,8 @@ function openList() {
 $('openList').onclick = openList;
 $('lClose').onclick = () => $('listDlg').close();
 $('lNew').onclick = () => openItem();
-$('tokSet').onclick = () => { const t = $('lTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} openList(); };
-$('tokDel').onclick = () => { try { localStorage.removeItem('ghToken'); } catch (e) {} openList(); };
+$('tokSet').onclick = () => { const t = $('lTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} openList(); histLoad(); };
+$('tokDel').onclick = () => { try { localStorage.removeItem('ghToken'); } catch (e) {} openList(); histLoad(); };
 $('iList').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return;
   const list = curItems();
@@ -685,55 +692,92 @@ $('iList').onclick = async e => {
 };
 
 // ================= 작업 기록 (사용자 12/21) =================
-// 만든 발주서·바코드 파일을 이 브라우저(IndexedDB)에만 저장. 서버·저장소로는 보내지 않음 (저장소가 공개라서).
-let histDb = null, histUrls = [];
-function histOpen() {
-  return histDb || (histDb = new Promise((res, rej) => {
-    const r = indexedDB.open('coupang-history', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('jobs', { keyPath: 'id', autoIncrement: true });
-    r.onsuccess = () => res(r.result); r.onerror = () => { histDb = null; rej(r.error); };
-  }));
+// 만든 발주서·바코드 파일을 비공개 저장소(coupang-order-history)에 담당자 열쇠로 올림. 이 저장소(공개)에는 절대 넣지 않음.
+// 구조: index.json = { jobs: [{ id, time, title, dates, qty, src, files: [{ name, bc, path, sha }] }] }, 파일은 jobs/<id>/<이름>
+const HIST_REPO = REPO.split('/')[0] + '/coupang-order-history', HIST_INDEX = 'index.json';
+let histJobs = [], histOk = false;
+const encPath = p => p.split('/').map(encodeURIComponent).join('/');
+function bin64(bytes) { let t = ''; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(t); }
+async function hApi(method, path, body, raw) {
+  const r = await fetch(`https://api.github.com/repos/${HIST_REPO}` + (path == null ? '' : '/contents/' + encPath(path)) + (method === 'GET' ? `?ref=main&t=${Date.now()}` : ''), {
+    method, cache: 'no-store', headers: { Authorization: 'Bearer ' + tok(), Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json' },
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) throw new Error('담당자 열쇠가 맞지 않거나 기간이 끝났습니다. 새 열쇠를 넣어 주세요.');
+  if (r.status === 403) throw new Error('이 열쇠로는 기록 저장소에 쓸 권한이 없습니다 (열쇠에 coupang-order-history의 Contents 쓰기 권한이 필요).');
+  if (r.status === 409 || (r.status === 422 && method !== 'GET')) { const e = new Error('다른 PC에서 동시에 저장했습니다. 다시 해 주세요.'); e.conflict = true; throw e; }
+  if (r.status === 404 && method === 'GET') return null;
+  if (r.status === 404) throw new Error('기록 저장소를 찾을 수 없습니다 (열쇠에 coupang-order-history 권한이 있는지 확인).');
+  if (!r.ok) throw new Error('GitHub 응답 ' + r.status);
+  return raw ? r.blob() : r.json();
 }
-async function histTx(mode, fn) {
-  const db = await histOpen();
-  return new Promise((res, rej) => {
-    const t = db.transaction('jobs', mode), q = fn(t.objectStore('jobs'));
-    t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('저장 공간이 부족할 수 있습니다'));
-  });
+async function histIndex() {
+  const cur = await hApi('GET', HIST_INDEX);
+  return { sha: cur && cur.sha, jobs: cur ? (JSON.parse(b64dec(cur.content)).jobs || []) : [] };
 }
-async function histAdd(rec) {
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // 브라우저가 마음대로 지우지 않게
-  await histTx('readwrite', s => s.add(rec)); histRender();
-}
-const histWhen = t => { const d = new Date(t); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-async function histRender() {
-  let list = [];
-  try { list = await histTx('readonly', s => s.getAll()); }
-  catch (e) { $('histN').textContent = ''; $('histList').innerHTML = `<p class="bad">작업 기록을 열 수 없습니다: ${esc(e.message)}</p>`; return; }
-  histUrls.forEach(u => URL.revokeObjectURL(u)); histUrls = [];
-  list.sort((a, b) => b.time - a.time);
-  $('histN').textContent = `(${list.length}건)`;
-  if (!list.length) { $('histList').innerHTML = '<p class="note">아직 기록이 없습니다. 발주서를 만들면 여기에 쌓입니다.</p>'; return; }
-  $('histList').innerHTML = '';
-  for (const r of list) {
-    const el = document.createElement('div'); el.className = 'hjob';
-    const sub = [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
-    el.innerHTML = `<div class="top"><div class="when">${esc(r.title)} <small>· 만든 때 ${histWhen(r.time)}</small><div class="note">${esc(sub)}</div></div><button class="del" data-id="${r.id}">삭제</button></div>`;
-    const dls = document.createElement('div'); dls.className = 'dls';
-    for (const f of r.files || []) {
-      const u = URL.createObjectURL(f.blob); histUrls.push(u);
-      const a = document.createElement('a'); a.className = 'dl' + (f.bc ? ' bc' : ''); a.href = u; a.download = f.name;
-      a.innerHTML = `<div class="ico">${f.bc ? '||||' : 'XLSX'}</div><div><div class="big">${f.bc ? '바코드' : '발주서'}</div><div class="small">${esc(f.name)}</div></div>`;
-      dls.appendChild(a);
-    }
-    el.appendChild(dls); $('histList').appendChild(el);
+async function histChange(change, message) {    // 최신 목록을 받아 바꾼 뒤 저장. 동시에 저장됐으면 다시 시도
+  for (let k = 0; ; k++) {
+    const cur = await histIndex(); const jobs = change(cur.jobs);
+    try {
+      await hApi('PUT', HIST_INDEX, { message, content: b64enc(JSON.stringify({ jobs }, null, 1) + '\n'), branch: 'main', ...(cur.sha ? { sha: cur.sha } : {}) });
+      return jobs;
+    } catch (e) { if (!e.conflict || k >= 3) throw e; await wait(400 + Math.random() * 800); }
   }
 }
+async function histAdd(meta, files) {
+  const d = new Date(meta.time), id = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
+  const out = [];
+  for (const f of files) {
+    const path = `jobs/${id}/${f.name}`;
+    const r = await hApi('PUT', path, { message: `기록: ${meta.title} ${f.name}`, content: bin64(new Uint8Array(await f.blob.arrayBuffer())), branch: 'main' });
+    out.push({ name: f.name, bc: f.bc, path, sha: r.content.sha });
+  }
+  histJobs = await histChange(jobs => [{ id, ...meta, files: out }, ...jobs.filter(j => j.id !== id)], `기록 추가: ${meta.title}`);
+  histShow();
+}
+async function histDelete(id) {
+  const job = histJobs.find(j => j.id === id); if (!job) return;
+  histJobs = await histChange(jobs => jobs.filter(j => j.id !== id), `기록 삭제: ${job.title}`);
+  for (const f of job.files || []) { try { await hApi('DELETE', f.path, { message: `기록 삭제: ${f.name}`, sha: f.sha, branch: 'main' }); } catch (e) {} }
+}
+const histWhen = t => { const d = new Date(t); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const histMsg = (h, cls) => $('histMsg').innerHTML = h ? `<div class="msg ${cls || 'err'}">${h}</div>` : '';
+async function histLoad() {
+  $('histKey').classList.toggle('hidden', !!tok());
+  if (!tok()) { histOk = false; histJobs = []; $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg('이 PC에는 담당자 열쇠가 없어서 작업 기록을 볼 수 없습니다. 위 칸에 열쇠를 넣어 주세요. (발주서 만들기는 열쇠 없이도 됩니다)', 'warn'); return; }
+  $('histN').textContent = '(불러오는 중…)'; histMsg('');
+  try {
+    if (!(await hApi('GET', null))) throw new Error('기록 저장소를 열 수 없습니다. 열쇠에 coupang-order-history 저장소 권한을 추가해 주세요 (사용 설명서 README의 담당자 열쇠 부분).');
+    histJobs = (await histIndex()).jobs; histOk = true; histShow();
+  } catch (e) { histOk = false; $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg(esc(e.message)); }
+}
+function histShow() {
+  const list = histJobs.slice().sort((a, b) => b.time - a.time);
+  $('histN').textContent = `(${list.length}건)`;
+  if (!list.length) { $('histList').innerHTML = '<p class="note">아직 기록이 없습니다. 발주서를 만들면 여기에 쌓입니다.</p>'; return; }
+  $('histList').innerHTML = list.map(r => {
+    const sub = [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
+    return `<div class="hjob"><div class="top"><div class="when">${esc(r.title)} <small>· 만든 때 ${histWhen(r.time)}</small><div class="note">${esc(sub)}</div></div><button class="del" data-id="${esc(r.id)}">삭제</button></div>
+      <div class="dls">${(r.files || []).map((f, i) => `<a class="dl${f.bc ? ' bc' : ''}" href="#" data-id="${esc(r.id)}" data-f="${i}"><div class="ico">${f.bc ? '||||' : 'XLSX'}</div><div><div class="big">${f.bc ? '바코드' : '발주서'}</div><div class="small">${esc(f.name)}</div></div></a>`).join('')}</div></div>`;
+  }).join('');
+}
 $('histList').onclick = async e => {
-  const b = e.target.closest('button.del'); if (!b) return;
-  if (!confirm('이 작업 기록을 지울까요? 기록에서 받은 파일(내 컴퓨터에 저장된 파일)은 지워지지 않습니다.')) return;
-  try { await histTx('readwrite', s => s.delete(+b.dataset.id)); } catch (err) { alert('지우지 못했습니다: ' + err.message); }
-  histRender();
+  const a = e.target.closest('a.dl'), b = e.target.closest('button.del');
+  if (a) {
+    e.preventDefault(); if (a.dataset.busy) return;
+    const f = histJobs.find(j => j.id === a.dataset.id).files[+a.dataset.f], sm = a.querySelector('.small');
+    a.dataset.busy = 1; sm.textContent = '받는 중…';
+    try {
+      const blob = await hApi('GET', f.path, null, true); if (!blob) throw new Error('파일이 기록 저장소에 없습니다.');
+      const t = document.createElement('a'); t.href = URL.createObjectURL(blob); t.download = f.name; document.body.appendChild(t); t.click(); t.remove();
+      setTimeout(() => URL.revokeObjectURL(t.href), 60000); sm.textContent = f.name;
+    } catch (err) { sm.textContent = f.name; histMsg('받지 못했습니다: ' + esc(err.message)); }
+    delete a.dataset.busy; return;
+  }
+  if (!b) return;
+  if (!confirm('이 작업 기록을 지울까요? 모든 PC의 작업 기록에서 지워집니다. (이미 내 컴퓨터에 받은 파일은 지워지지 않습니다)')) return;
+  b.disabled = true; b.textContent = '지우는 중…';
+  try { await histDelete(b.dataset.id); histMsg(''); } catch (err) { histMsg('지우지 못했습니다: ' + esc(err.message)); }
+  histShow();
 };
 function histToggle() {
   const open = $('histBody').classList.toggle('hidden') === false;
@@ -741,7 +785,9 @@ function histToggle() {
 }
 $('histHead').onclick = histToggle;
 $('histHead').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); histToggle(); } };
-if (window.indexedDB) histRender(); else $('hist').classList.add('hidden');
+$('histReload').onclick = histLoad;
+$('hTokSet').onclick = () => { const t = $('hTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} $('hTok').value = ''; histLoad(); };
+histLoad();
 
 render();
 boot();
