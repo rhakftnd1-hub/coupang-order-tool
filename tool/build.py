@@ -284,7 +284,7 @@ TOT_N = f"'나염'!B{r_}"
 row_items2.append('<i t="grand"><x/></i>')
 ref2 = f'A3:B{r_}'
 # 피벗 칸마다 테두리 (사용자 12/18: 선이 없으니 잘 안 보임). 셀에 직접 + 피벗 서식(dxf)에도 넣어 엑셀이 새로고침해도 유지
-_TB = Side(style='thin', color='000000'); GRID = Border(left=_TB, right=_TB, top=_TB, bottom=_TB)
+_TB = Side(style='thin', color='FF000000'); GRID = Border(left=_TB, right=_TB, top=_TB, bottom=_TB)
 for _ws, _ref in ((ws_o, ref1), (ws_n, ref2)):
     for _row in _ws[_ref]:
         for _c in _row: _c.border = GRID
@@ -296,6 +296,22 @@ from openpyxl.formatting.rule import FormulaRule as _FR
 for _ws, _ref in ((ws_o, ref1), (ws_n, ref2)):
     _ws.conditional_formatting.add(_ref, _FR(formula=['TRUE'], border=GRID))
     _ws.conditional_formatting.add('A1:B1', _FR(formula=['TRUE'], border=GRID))
+# 위 두 방법(칸 테두리, 조건부 서식)도 엑셀이 열 때 피벗을 새로 고치면 사라짐 (사용자 12/21: 아직도 선이 없음)
+# -> 피벗 스타일 자체를 테두리 있는 스타일로 만듦. 엑셀은 새로 고칠 때마다 스타일을 다시 입히므로 선이 남음
+#    모양은 기존 PivotStyleLight16처럼 머리글·총합계는 연한 파랑, 중간 합계 줄은 굵게
+from openpyxl.styles.table import TableStyle, TableStyleElement, TableStyleList
+_IN = Border(left=_TB, right=_TB, top=_TB, bottom=_TB, vertical=_TB, horizontal=_TB)
+_HEAD = PatternFill('solid', fgColor='FFDCE6F1', bgColor='FFDCE6F1')
+def _dx(**kw): return wb._differential_styles.add(DifferentialStyle(**kw))
+_els = [('wholeTable', _dx(border=_IN)),
+        ('headerRow', _dx(font=Font(b=True), fill=_HEAD, border=_IN)),
+        ('totalRow', _dx(font=Font(b=True), fill=_HEAD, border=_IN)),
+        ('firstRowSubheading', _dx(font=Font(b=True))), ('secondRowSubheading', _dx(font=Font(b=True))),
+        ('firstSubtotalRow', _dx(font=Font(b=True))), ('secondSubtotalRow', _dx(font=Font(b=True))),
+        ('pageFieldLabels', _dx(border=GRID)), ('pageFieldValues', _dx(border=GRID))]
+PIVOT_STYLE = 'PivotGridLines'
+wb._table_styles = TableStyleList(defaultTableStyle='TableStyleMedium9', defaultPivotStyle='PivotStyleLight16', tableStyle=[
+    TableStyle(name=PIVOT_STYLE, table=False, pivot=True, tableStyleElement=[TableStyleElement(type=t, dxfId=d) for t, d in _els])])
 ws_n.column_dimensions['A'].width = 22; ws_n.column_dimensions['B'].width = 16
 ws_n.freeze_panes = 'A4'
 # ---------- 발주서: 물류센터(발주번호)별 블록, 박스 적재량 기준으로 나누기 ----------
@@ -629,7 +645,7 @@ def pfield(f, axis_map, sub0=()):
         return f'<pivotField axis="{axis_map[f]}" showAll="0" defaultSubtotal="0"><items count="{len(shared[f])}">{items}</items></pivotField>'
     return f'<pivotField axis="{axis_map[f]}" showAll="0"><items count="{len(shared[f])+1}">{items}<item t="default"/></items></pivotField>'
 
-STYLE = '<pivotTableStyleInfo name="PivotStyleLight16" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>'
+STYLE = f'<pivotTableStyleInfo name="{PIVOT_STYLE}" showRowHeaders="1" showColHeaders="1" showRowStripes="0" showColStripes="0" showLastColumn="1"/>'
 def pformats(fields):
     """피벗 테두리 서식. 전체(all)만 주면 엑셀이 행 레이블(색상)에만 선을 남겨서 (사용자 12/18: 사이즈 칸 선 없음)
     값 칸, 머리글, 각 행·열 항목, 총합계 행·열을 하나씩 따로 지정함"""
