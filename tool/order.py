@@ -327,14 +327,15 @@ EN_COLOR = {'Charcoal': '차콜', 'Olive': '올리브', 'Black': '블랙', 'Navy
             'Ivory': '아이보리', 'Oatmeal': '오트밀', 'Khaki': '카키', 'Brown': '브라운', 'Beige': '베이지', 'White': '화이트'}
 
 def display_name(name, fab, gar):
-    """사용자 발주서처럼 짧게 (2026-12-08): '엘라모'·'남녀공용'·'쭈리'·'오버핏'·'SW' 빼기,
+    """사용자 발주서처럼 짧게 (2026-12-08): '엘라모'·'남녀공용'·'쭈리'·'오버핏'·'SW'·'여성' 빼기 (옆핀턱은 '데님'도),
     후드티->후드, 반팔티셔츠->반팔, 영어 색상->한글, 솔트워싱은 '컴포트'도 뺌,
     3M/3H/기모M/기모H는 맨투맨·후드 단어 생략"""
     it = _items.by_gar(gar)
     if it: name = _items.rename(name, it)
     t = (' ' + name + ' ').replace(' 사이드 패널 와이드 원턱 ', ' 사이드 패널 ')
     t = t.replace(' 남성 워싱 와이드 밴딩 데님 팬츠 ', ' 남성 워싱 와이드 팬츠 ').split()    # 사용자 12/18
-    t = [w for w in t if w not in ('엘라모', '남녀공용', '쭈리', '오버핏', 'SW')]
+    t = (' ' + ' '.join(t) + ' ').replace(' 옆핀턱 와이드 데님 팬츠 ', ' 옆핀턱 와이드 팬츠 ').split()   # 데님은 옆핀턱만 뺌 (사용자 12/21)
+    t = [w for w in t if w not in ('엘라모', '남녀공용', '쭈리', '오버핏', 'SW', '여성')]   # 여성: 사용자 12/21
     t = [{'후드티': '후드', '반팔티셔츠': '반팔'}.get(w, EN_COLOR.get(w, w)) for w in t]
     if '솔트워싱' in t: t = [w for w in t if w != '컴포트']
     if t and t[0] in ('3M', '3H', '기모M', '기모H'):

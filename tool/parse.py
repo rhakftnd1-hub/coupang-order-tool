@@ -37,7 +37,7 @@ def parse(name):
                 '' if size else '사이즈 확인')
     # '남성 워싱 와이드 밴딩 데님 팬츠 연청 기본XL' / '여성 반밴딩 데님 기본 흑청 XL'
     if '데님' in t:
-        k = t.index('데님'); head = t[:k]
+        k = t.index('데님'); head = [w for w in t[:k] if w != '여성']   # 피벗 이름에서 '여성' 빼기 (사용자 12/21)
         tail = t[k+1:]
         if tail and tail[0] == '팬츠': tail = tail[1:]
         size, color = _size_color(tail)
