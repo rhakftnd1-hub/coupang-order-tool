@@ -239,10 +239,12 @@ def put_vals(rr, fn, b=False, fill=None):
     for j, sz in enumerate(sizes):
         v = s(lambda x: fn(x) and x[9]==sz); c = ws_o.cell(rr, 2+j, v or None); cellfmt(c, b, fill, True)
     c = ws_o.cell(rr, 2+len(sizes), s(fn) or None); cellfmt(c, True, fill, True)
-fab_fill = PatternFill('solid', fgColor='DDEBF7'); gar_fill = PatternFill('solid', fgColor='F2F2F2')
+fab_fill = PatternFill('solid', fgColor='DDEBF7')
+SUB_FILL = PatternFill('solid', fgColor='FFFFE699', bgColor='FFFFE699')  # 원단·나염 줄 노랑 (사용자 12/21: FFF2CC는 너무 연함)
+gar_fill = PatternFill('solid', fgColor='F2F2F2')
 for fab, g in tree.items():
-    c = ws_o.cell(r_, 1, fab); cellfmt(c, True, fab_fill)
-    for j in range(len(sizes)+1): ws_o.cell(r_, 2+j).fill = fab_fill
+    c = ws_o.cell(r_, 1, fab); cellfmt(c, True, SUB_FILL)
+    for j in range(len(sizes)+1): ws_o.cell(r_, 2+j).fill = SUB_FILL
     row_items.append(f'<i><x v="{idx[6][fab]}"/></i>'); r_ += 1
     for gar, cols in g.items():
         c = ws_o.cell(r_, 1, gar); cellfmt(c, True, gar_fill); c.alignment = Alignment(indent=1)
@@ -273,7 +275,7 @@ row_items2, r_ = [], 4
 for pr in shared[7]:
     cols = [c for c in shared[10] if any(x[7]==pr and x[10]==c for x in rows)]
     if not cols: continue
-    cellfmt(ws_n.cell(r_, 1, pr), True, fab_fill); ws_n.cell(r_, 2).fill = fab_fill
+    cellfmt(ws_n.cell(r_, 1, pr), True, SUB_FILL); ws_n.cell(r_, 2).fill = SUB_FILL
     row_items2.append(f'<i><x v="{idx[7][pr]}"/></i>'); r_ += 1
     for col in cols:
         c = ws_n.cell(r_, 1, col); cellfmt(c); c.alignment = Alignment(indent=1)
@@ -306,7 +308,8 @@ def _dx(**kw): return wb._differential_styles.add(DifferentialStyle(**kw))
 _els = [('wholeTable', _dx(border=_IN)),
         ('headerRow', _dx(font=Font(b=True), fill=_HEAD, border=_IN)),
         ('totalRow', _dx(font=Font(b=True), fill=_HEAD, border=_IN)),
-        ('firstRowSubheading', _dx(font=Font(b=True))), ('secondRowSubheading', _dx(font=Font(b=True))),
+        ('firstRowSubheading', _dx(font=Font(b=True), fill=SUB_FILL)),  # 옷: 원단 줄, 나염: 나염 종류 줄 (한 줄 전체)
+        ('secondRowSubheading', _dx(font=Font(b=True))),
         ('firstSubtotalRow', _dx(font=Font(b=True))), ('secondSubtotalRow', _dx(font=Font(b=True))),
         ('pageFieldLabels', _dx(border=GRID)), ('pageFieldValues', _dx(border=GRID))]
 PIVOT_STYLE = 'PivotGridLines'
