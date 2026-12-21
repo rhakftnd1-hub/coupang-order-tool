@@ -240,7 +240,7 @@ def put_vals(rr, fn, b=False, fill=None):
         v = s(lambda x: fn(x) and x[9]==sz); c = ws_o.cell(rr, 2+j, v or None); cellfmt(c, b, fill, True)
     c = ws_o.cell(rr, 2+len(sizes), s(fn) or None); cellfmt(c, True, fill, True)
 fab_fill = PatternFill('solid', fgColor='DDEBF7')
-SUB_FILL = PatternFill('solid', fgColor='FFFFF2CC', bgColor='FFFFF2CC')  # 원단·나염 줄 연한 노랑 (사용자 12/21)
+SUB_FILL = PatternFill('solid', fgColor='FFFFE699', bgColor='FFFFE699')  # 원단·나염 줄 노랑 (사용자 12/21: FFF2CC는 너무 연함)
 gar_fill = PatternFill('solid', fgColor='F2F2F2')
 for fab, g in tree.items():
     c = ws_o.cell(r_, 1, fab); cellfmt(c, True, SUB_FILL)
