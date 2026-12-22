@@ -182,8 +182,19 @@ if not orig_qty: orig_qty = {(r[0], r[3]): r[5] for r in rows}
 # ---------- 정렬 규칙 ----------
 SIZE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL']
 def size_key(s): return (0, SIZE_ORDER.index(s)) if s in SIZE_ORDER else (1, s)
-COLOR_FIRST = ['블랙','아이보리']
-def color_key(c): return (0, COLOR_FIRST.index(c)) if c in COLOR_FIRST else (1, c)
+# 피벗 색상 순서: 재고 파일(완성품입출고현황) 칼라 순서 (사용자 12/22). 3M·3H·기모M·기모H만 맞춤, 나머지 품목은 상관없음
+# 피벗은 표 하나에 색상 순서가 하나라 두 줄을 합친 순서를 씀. 파스텔블루는 블루 자리 (사용자 12/22)
+COLOR_BY_FAB = {
+    '3M': ['블랙','아이보리','네이비','모카','피치핑크','코발트블루','레드','그레이','퍼플'],
+    '기모M': ['블랙','아이보리','네이비','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','퍼플'],
+}
+COLOR_BY_FAB['3H'], COLOR_BY_FAB['기모H'] = COLOR_BY_FAB['3M'], COLOR_BY_FAB['기모M']
+COLOR_SEQ = ['블랙','아이보리','네이비','모카','피치핑크','코발트블루','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','퍼플']
+assert all([COLOR_SEQ.index(c) for c in l] == sorted(COLOR_SEQ.index(c) for c in l) for l in COLOR_BY_FAB.values())
+def color_key(c): return (0, COLOR_SEQ.index(c)) if c in COLOR_SEQ else (1, c)
+for r in rows:     # 순서가 정해지지 않은 새 색은 물어보고 정하기 (사용자 12/22)
+    if r[6] in COLOR_BY_FAB and r[10] and r[10] not in COLOR_BY_FAB[r[6]]:
+        r[11] = (r[11] + ', ' if r[11] else '') + f"색상 순서 미정: '{r[10]}'은 재고 파일 {r[6]} 칼라에 없음"
 def plain_key(v): return (1, v) if v.startswith('(') else (0, v)
 ORDER = {1: plain_key, 6: plain_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
 AXIS = [1, 6, 7, 8, 9, 10]          # 공유항목으로 둘 필드(피벗에 쓰는 필드)
