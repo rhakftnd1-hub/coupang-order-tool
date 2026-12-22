@@ -28,6 +28,7 @@
   .meta .t { font-weight:700; overflow-wrap:anywhere; }
   .meta .s { font-size:13px; color:var(--sub); margin-top:2px; overflow-wrap:anywhere; }
   .meta .e { font-size:13px; color:var(--err); font-weight:700; margin-top:2px; }
+  .meta .wn { font-size:13px; color:var(--warn); font-weight:700; margin-top:2px; }
   .chip { display:inline-block; font-size:12px; padding:0 7px; border-radius:20px; margin-right:4px; background:#e5e7eb; color:#111; }
   .del { flex:none; border:1px solid #fecaca; background:#fff; color:var(--err); border-radius:8px; padding:4px 10px; font-size:13px; cursor:pointer; }
   .del:hover { background:var(--err-l); }
@@ -326,19 +327,30 @@ function checkFiles() {
   return Object.keys(cnt).filter(k => cnt[k] > 1).map(k => { const [c, d] = k.split('|'); return `${c} · ${md(d)}`; });
 }
 
+// 중복 발주 경고 (사용자 12/22): 올린 파일의 발주번호가 작업 기록에 이미 있으면 알려 줌 (막지는 않음).
+// 발주번호는 12/22부터 기록에 남기므로 그 전 기록과는 비교하지 못함
+function prevMade(p) {
+  if (!histOk || !p.info || !p.info.pos) return [];
+  const mine = new Set(p.info.pos);
+  return histJobs.filter(j => j.pos && j.pos.length).map(j => ({ j, n: j.pos.filter(x => mine.has(x)).length })).filter(x => x.n).sort((a, b) => b.j.time - a.j.time);
+}
 function render() {
   const shared = checkFiles();
   $('files').innerHTML = picked.map((p, i) => {
-    const f = p.info; let t, sub, e = '';
+    const f = p.info; let t, sub, e = '', w = '';
     if (!f) { t = esc(p.file.name); sub = py ? '파일 읽는 중…' : '프로그램 준비가 끝나면 파일을 읽습니다…'; }
     else if (f.error) { t = esc(p.file.name); sub = ''; e = esc(f.error); }
     else {
       t = `발주등록일 ${f.reg ? md(f.reg) : '없음'} · 센터 ${f.centers}곳 · ${f.qty.toLocaleString()}장`;
       sub = '입고 ' + f.dates.map((d, k) => `<span class="chip" style="background:#${f.dates.length > 1 ? DATE_COLORS[k % 12] : 'e5e7eb'}">${md(d)}</span>`).join('') + ' · ' + esc(p.file.name);
       if (p.dup) e = '⚠ 위에 같은 발주 파일이 이미 있습니다 (발주번호 같음)';
+      else {
+        const pm = prevMade(p), all = f.pos.length;
+        if (pm.length) w = '⚠ 이미 만든 발주입니다 — ' + pm.slice(0, 3).map(x => `${histWhen(x.j.time).slice(5)} 작업 '${x.j.title}'${x.n < all ? ` (발주번호 ${all}개 중 ${x.n}개 같음)` : ''}`).join(', ') + (pm.length > 3 ? ` 외 ${pm.length - 3}건` : '') + '. 다시 만들어도 되지만 쿠팡에 두 번 보내지 않게 확인하세요.';
+      }
     }
     const bad = e ? ' prob' : '', nw = p.fresh ? ' new' : '';
-    return `<li class="${bad}${nw}"><div class="ico">XLSX</div><div class="meta"><div class="t">${t}</div>${sub ? `<div class="s">${sub}</div>` : ''}${e ? `<div class="e">${e}</div>` : ''}</div><button class="del" data-id="${p.id}" title="목록에서 빼기">삭제</button></li>`;
+    return `<li class="${bad}${nw}"><div class="ico">XLSX</div><div class="meta"><div class="t">${t}</div>${sub ? `<div class="s">${sub}</div>` : ''}${e ? `<div class="e">${e}</div>` : ''}${w ? `<div class="wn">${esc(w)}</div>` : ''}</div><button class="del" data-id="${p.id}" title="목록에서 빼기">삭제</button></li>`;
   }).join('');
   picked.forEach(p => p.fresh = false);
   $('notices').innerHTML = shared.length ? `<div class="notice">💡 <b>${shared.map(esc).join(', ')}</b> — 여러 파일에 같은 센터·입고일이 있습니다. 파일마다 박스를 따로 계산하므로, 합쳐서 9박스가 넘는지 확인하세요.</div>` : '';
@@ -452,7 +464,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         if (!tok()) hm.textContent = '담당자 열쇠가 없는 PC라서 작업 기록에 올리지 않았습니다. (파일은 위에서 받으세요)';
         else {
           hm.textContent = '작업 기록에 올리는 중…';
-          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, chk: vc.chk, ver: (log.split('\n').find(l => l.startsWith('규칙버전: ')) || '').slice(6) }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
+          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, pos: fi.pos || [], chk: vc.chk, ver: (log.split('\n').find(l => l.startsWith('규칙버전: ')) || '').slice(6) }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
           catch (e) { hm.className = 'bad'; hm.textContent = '작업 기록에 올리지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; }
         }
       }
@@ -825,6 +837,7 @@ async function histLoad() {
   } catch (e) { histOk = false; $('histClear').classList.add('hidden'); $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg(esc(e.message)); }
 }
 function histShow() {
+  render();                // 기록이 바뀌면 올린 파일의 중복 경고도 다시 봄
   const all = histJobs.slice().sort((a, b) => b.time - a.time);
   const q = $('histFind').value.trim().toLowerCase();
   const sub = r => [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
