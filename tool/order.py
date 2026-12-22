@@ -181,6 +181,37 @@ def eliminate(boxes, cap, limit, count_limit, allow_split, weight, only_below=No
         if not done: break
     return [[tuple(x) for x in b] for b in boxes]
 
+def level_boxes(boxes, cap):
+    """박스 줄이기 뒤 고르게 (사용자 12/22: 다른 박스가 40장인데 혼자 50장이면 안 됨).
+    40장 넘는 박스에서 가장 가벼운 박스(적재율, 같으면 무게)로 장수 차이의 절반을 옮김. 조각은 5장 이상, 기준표 안에서만.
+    boxes: [[(row, qty, moved)]] -> (같은 모양, 옮긴 장수)"""
+    cw = lambda r: 0 if cap(r) >= 100 else count_weight(r)
+    ld = lambda b: sum(x[1] / cap(x[0]) for x in b)
+    ct = lambda b: sum(x[1] * cw(x[0]) for x in b)
+    kg = lambda b: box_weight([(x[0], x[1]) for x in b])
+    boxes = [[list(x) for x in b] for b in boxes]; moved = 0
+    for _ in range(50):
+        done = False
+        for a in sorted(range(len(boxes)), key=lambda k: -ct(boxes[k])):
+            if ct(boxes[a]) <= BOX_TARGET: break
+            for t in sorted((j for j in range(len(boxes)) if j != a), key=lambda j: (round(ld(boxes[j]), 3), kg(boxes[j]))):
+                for line in sorted(boxes[a], key=lambda x: -x[1]):
+                    r = line[0]
+                    if not cw(r): continue
+                    m = int((ct(boxes[a]) - ct(boxes[t])) / 2 / cw(r) + 1e-9)
+                    m = min(m, line[1] - SPLIT_MIN if line[1] > SPLIT_MIN else 0, int((1.0 - ld(boxes[t])) * cap(r) + 1e-9))
+                    if line[1] - m == 0: m = line[1]
+                    if m < SPLIT_MIN: continue
+                    line[1] -= m
+                    ex = next((x for x in boxes[t] if x[0] is r), None)
+                    if ex: ex[1] += m; ex[2] = True
+                    else: boxes[t].append([r, m, True])
+                    moved += m; done = True; break
+                if done: break
+            if done: break
+        if not done: break
+    return [[tuple(x) for x in b if x[1] > 0] for b in boxes], moved
+
 def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
     """한 물류센터의 박스 계획 (사용자 지시 2026-12-15).
     1) 택배 40장씩(반팔은 100장까지), 한 상품 한 박스 -> 박스 줄이기 -> 9박스 이하면 끝 (마지막 박스 보정 포함)
@@ -209,11 +240,14 @@ def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
         # 박스 줄이기 뒤 마지막 박스가 가벼우면 보정 (12/18 '40장 넘겨 합치지 않음'은 12/22에 바뀜: 박스를 줄일 수 있으면 기준표까지)
         _GIMO_M_ONE = one                       # 기모M 1장 기준을 골랐으면 마지막 박스 보정도 같은 기준으로
         try:
+            b3, nlv = level_boxes(b3, cap_fn)
             b3, moves = rebalance_last(b3, cap_fn)
         finally:
             _GIMO_M_ONE = False
         log = [f'박스 줄이기: {len(boxes)} -> {len(b3)}박스'] if len(b3) < len(boxes) else []
+        if nlv: log.append(f'고르게: 40장 넘는 박스에서 가벼운 박스로 {nlv}장 옮김')
         log += [f'마지막 박스 보정: {h+1}번 -> {len(b3)}번 {r[4]} {m}장' for h, r, m in moves]
+        if len(b3) == 1: b3 = [[(r, q, False) for r, q, _ in b3[0]]]   # 한 박스면 옮긴 표시(하늘색) 안 함: 비교할 다른 박스가 없음 (사용자 12/22, 창원1)
         return dict(mode='택배', boxes=b3, log=log, pallets=0, per=BOX_TARGET)
     # 꽉 채우기: 26kg까지, 박스가 닫히는 최대(기준표)까지, 장수는 그냥 셈 (사용자 12/18)
     tcf = tight_cap_fn or cap_fn
