@@ -474,6 +474,9 @@ def vcell(y, x, v, fmt=None):
     if fmt: c.number_format = fmt
     return c
 ws_c['A1'] = f'{ORDER_DATE} 발주서 점검 (입고 {ARRIVE_ALL})'; ws_c['A1'].font = Font(name=F, size=13, bold=True)
+from version import rule_version
+RULE_VER = rule_version()
+ws_c['H1'] = f'규칙 버전 {RULE_VER}'; ws_c['H1'].font = Font(name=F, size=9, color='595959')
 ws_c['A2'] = '빨간 칸이 있으면 확인하세요. 박스는 원본데이터 시트의 \'박스\' 칸을 고친 뒤 파일을 다시 올려주시면 새로 만들어요.'
 ws_c['A2'].font = Font(name=F, size=9, color='595959')
 # 판정 미리 계산 (블록별 -> 센터별 요약에 씀)
@@ -772,6 +775,7 @@ for _p in _items.PROBLEMS: print('!! ' + _p)     # 품목표가 망가졌으면 
 import datetime as _dtn
 _reg0 = min(row_reg.values()) if row_reg else _dtn.date.today().strftime('%Y%m%d')
 _arr = sorted(d for d in DATES if len(d) == 8 and d.isdigit())
+print(f'규칙버전: {RULE_VER}')
 print(f"파일이름: {_reg0[2:8]}|{'·'.join(d[4:8] for d in _arr)}")
 for f in flags: print('  -', f[0], '|', f[1])
 
