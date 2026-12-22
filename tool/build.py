@@ -18,6 +18,9 @@ if '--moves' in args:                      # --moves 조정.json : 박스 수동
 EDIT = None
 if '--edit' in args:                       # --edit 고친파일.xlsx : 원본데이터 '박스' 칸을 고친 파일로 다시 만들기
     k = args.index('--edit'); EDIT = args[k + 1]; del args[k:k + 2]
+STOCK = None
+if '--stock' in args:                      # --stock 재고.xlsx : 재고 대조 (점검 시트 4번, 표시만. 대표 12/22)
+    k = args.index('--stock'); STOCK = args[k + 1]; del args[k:k + 2]
 SPLIT = '--split' in args          # --split : 입고일마다 파일을 따로 만들기 (기본은 한 파일에 입고일별 블록)
 if SPLIT: args.remove('--split')
 out, ORDER_DATE, ARRIVE, srcs = args[0], args[1], args[2], args[3:]
@@ -74,7 +77,7 @@ if SPLIT and not EDIT and not os.environ.get('BUILD_CHILD'):
                 _f = os.path.join(_tmp, f'src{_k}.xlsx'); _wb.save(_f); _files.append(_f)
             _lab = f'{_d[4:6]}/{_d[6:8]}' if len(_d) == 8 and _d.isdigit() else (_d or ARRIVE)
             _suf = (_d[4:] if len(_d) == 8 and _d.isdigit() else 'x')
-            _cmd = [sys.executable, os.path.abspath(__file__), f'{base}_입고{_suf}.xlsx', ORDER_DATE, _lab] + _files + (['--moves', MOVES] if MOVES else [])
+            _cmd = [sys.executable, os.path.abspath(__file__), f'{base}_입고{_suf}.xlsx', ORDER_DATE, _lab] + _files + (['--moves', MOVES] if MOVES else []) + (['--stock', STOCK] if STOCK else [])
             print(f'--- 입고 {_lab} ---'); sys.stdout.flush()
             _rc = subprocess.run(_cmd, env=dict(os.environ, BUILD_CHILD='1')).returncode
             shutil.rmtree(_tmp, ignore_errors=True)          # 임시 폴더 지우기
@@ -565,6 +568,23 @@ for k, key in enumerate(orig_qty):
     vcell(yy, 7, name_of.get(key, ('', ''))[1]).alignment = Alignment(horizontal='left')
 y2 = y + len(orig_qty)
 ws_c.conditional_formatting.add(f'D{y+1}:F{y2}', FormulaRule(formula=[f'OR($E{y+1}<>$D{y+1},$F{y+1}<>$D{y+1})'], fill=RED, font=RED_F))
+# 4) 재고 대조 (표시만, 대표 12/22)
+if STOCK:
+    import stock as _stock
+    _sc = _stock.compare([(r[6] or '', r[7] or '', str(r[9] or '').upper(), r[10] or '', r[5]) for r in rows], _stock.read_stock(STOCK))
+    y = y2 + 3
+    ws_c.cell(y - 1, 1, f'4. 재고 대조 — 재고 파일 {os.path.basename(STOCK)} 완성품입출고현황 \'현 재고\' (발주서는 그대로, 표시만)').font = bold
+    for x, h in enumerate(['품명', '칼라', '사이즈', '발주', '재고', '부족', '비고'], start=1): hcell(y, x, h)
+    _lines = [(a, b, c, q, h, l, '나염 포함' if p else '') for a, b, c, q, h, l, p in _sc['short']] + [(a, b, c, q, None, None, '재고 파일에 없음') for a, b, c, q in _sc['missing']]
+    for k, (a, b, c, q, h, l, note) in enumerate(_lines):
+        yy = y + 1 + k
+        for x, v in enumerate([a, b, c, q, h, l, note], start=1):
+            cc = vcell(yy, x, v, '#,##0' if x in (4, 5, 6) else None)
+            if x in (6, 7): cc.fill, cc.font = RED, RED_F
+    if not _lines: j = vcell(y + 1, 1, '모자란 상품 없음'); j.fill, j.font = OKF, OK_F
+    yy = y + 1 + max(len(_lines), 1)
+    ws_c.cell(yy, 1, f"재고 충분 {_sc['ok']}개 상품" + (f" · 대조 안 함 {_sc['skipped']:,}장 ({', '.join(_sc['skipped_kinds'])})" if _sc['skipped'] else '')).font = Font(name=F, size=9, color='595959')
+    print(_stock.report(_sc))
 for col, w in zip('ABCDEFGHI', [30, 11, 16, 10, 12, 11, 40, 14, 16]): ws_c.column_dimensions[col].width = w
 ws_c.freeze_panes = 'A4'
 

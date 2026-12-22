@@ -232,7 +232,7 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py','stock.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
@@ -317,11 +317,11 @@ function checkFiles() {
   const seenPo = new Set();
   for (const p of picked) {
     p.dup = false;
-    if (!p.info || p.info.error) continue;
+    if (!p.info || p.info.error || p.info.stock) continue;
     if (p.info.pos.some(x => seenPo.has(x))) p.dup = true; else p.info.pos.forEach(x => seenPo.add(x));
   }
   const cnt = {};
-  picked.filter(p => p.info && !p.info.error && !p.dup).forEach(p => p.info.pairs.forEach(k => cnt[k] = (cnt[k] || 0) + 1));
+  picked.filter(p => p.info && !p.info.error && !p.info.stock && !p.dup).forEach(p => p.info.pairs.forEach(k => cnt[k] = (cnt[k] || 0) + 1));
   return Object.keys(cnt).filter(k => cnt[k] > 1).map(k => { const [c, d] = k.split('|'); return `${c} · ${md(d)}`; });
 }
 
@@ -331,20 +331,25 @@ function render() {
     const f = p.info; let t, sub, e = '';
     if (!f) { t = esc(p.file.name); sub = py ? '파일 읽는 중…' : '프로그램 준비가 끝나면 파일을 읽습니다…'; }
     else if (f.error) { t = esc(p.file.name); sub = ''; e = esc(f.error); }
+    else if (f.stock) {
+      t = '재고 파일 · 재고 대조용'; sub = '발주서는 만들지 않고, 발주 수량과 현 재고만 비교합니다 (저장하지 않음) · ' + esc(p.file.name);
+      if (picked.filter(q => q.info && q.info.stock).indexOf(p) > 0) e = '⚠ 재고 파일은 하나만 올려 주세요';
+    }
     else {
       t = `발주등록일 ${f.reg ? md(f.reg) : '없음'} · 센터 ${f.centers}곳 · ${f.qty.toLocaleString()}장`;
       sub = '입고 ' + f.dates.map((d, k) => `<span class="chip" style="background:#${f.dates.length > 1 ? DATE_COLORS[k % 12] : 'e5e7eb'}">${md(d)}</span>`).join('') + ' · ' + esc(p.file.name);
       if (p.dup) e = '⚠ 위에 같은 발주 파일이 이미 있습니다 (발주번호 같음)';
     }
     const bad = e ? ' prob' : '', nw = p.fresh ? ' new' : '';
-    return `<li class="${bad}${nw}"><div class="ico">XLSX</div><div class="meta"><div class="t">${t}</div>${sub ? `<div class="s">${sub}</div>` : ''}${e ? `<div class="e">${e}</div>` : ''}</div><button class="del" data-id="${p.id}" title="목록에서 빼기">삭제</button></li>`;
+    return `<li class="${bad}${nw}"><div class="ico">${f && f.stock ? '재고' : 'XLSX'}</div><div class="meta"><div class="t">${t}</div>${sub ? `<div class="s">${sub}</div>` : ''}${e ? `<div class="e">${e}</div>` : ''}</div><button class="del" data-id="${p.id}" title="목록에서 빼기">삭제</button></li>`;
   }).join('');
   picked.forEach(p => p.fresh = false);
   $('notices').innerHTML = shared.length ? `<div class="notice">💡 <b>${shared.map(esc).join(', ')}</b> — 여러 파일에 같은 센터·입고일이 있습니다. 파일마다 박스를 따로 계산하므로, 합쳐서 9박스가 넘는지 확인하세요.</div>` : '';
-  const bad = picked.some(p => p.dup || (p.info && p.info.error));
+  const stocks = picked.filter(p => p.info && p.info.stock), orders = picked.filter(p => !(p.info && p.info.stock));
+  const bad = picked.some(p => p.dup || (p.info && p.info.error)) || stocks.length > 1;
   const reading = picked.some(p => !p.info);
-  $('go').disabled = busy || !py || !picked.length || bad || reading;
-  if (!busy) $('goText').textContent = bad ? '문제 있는 파일을 먼저 삭제해 주세요' : reading && py ? '파일 읽는 중…' : picked.length ? `발주서 만들기 (파일 ${picked.length}개)` : '발주서 만들기';
+  $('go').disabled = busy || !py || !orders.length || bad || reading;
+  if (!busy) $('goText').textContent = bad ? '문제 있는 파일을 먼저 삭제해 주세요' : reading && py ? '파일 읽는 중…' : orders.length ? `발주서 만들기 (파일 ${orders.length}개${stocks.length ? ' + 재고 대조' : ''})` : stocks.length ? '쿠팡 발주 파일도 올려 주세요' : '발주서 만들기';
 }
 
 async function addFiles(list) {
@@ -386,7 +391,8 @@ $('go').onclick = async () => {
   const used = new Set(), made = []; let nOk = 0;
   const uniq = n => { let k = 2, m = n; while (used.has(m)) m = n.replace(/(\.[^.]+)$/, `_${k++}$1`); used.add(m); return m; };
   // 파일마다 따로 발주서·바코드 파일을 만듦 (사용자 12/18)
-  const list = picked.slice();
+  const list = picked.filter(p => !(p.info && p.info.stock));
+  const stk = picked.find(p => p.info && p.info.stock), stkBytes = stk ? new Uint8Array(await stk.file.arrayBuffer()) : null;   // 재고 파일 (저장하지 않음)
   const label = p => p.info && p.info.reg ? `${md(p.info.reg)} 발주` : p.file.name;
   $('prog').innerHTML = list.map((p, i) => `<li id="pg${i}">⏳ ${esc(label(p))} 기다리는 중</li>`).join('');
   setStatus('');
@@ -407,7 +413,8 @@ $('go').onclick = async () => {
       for (const x of py.FS.readdir('/out')) if (x[0] !== '.') py.FS.unlink('/out/' + x);
       const inp = '/in/src.xlsx';
       py.FS.writeFile(inp, new Uint8Array(await f.arrayBuffer()));
-      py.globals.set('ARGS', py.toPy(['build.py', '/out/result.xlsx', d, 'auto', inp]));
+      if (stkBytes) py.FS.writeFile('/in/stock.xlsx', stkBytes);
+      py.globals.set('ARGS', py.toPy(['build.py', '/out/result.xlsx', d, 'auto', inp].concat(stkBytes ? ['--stock', '/in/stock.xlsx'] : [])));
       const [log, err] = py.runPython(`
 import sys, io, runpy, contextlib, traceback
 if '/tool' not in sys.path: sys.path.insert(0, '/tool')
@@ -444,6 +451,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
           dls.appendChild(a);
         });
         const vc = verifyCard(outs); box.appendChild(vc.el);
+        if (stkBytes) box.appendChild(stockCard(log));
         box.appendChild(dls);
         const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
         ok = true; nOk++;
@@ -773,6 +781,26 @@ _r
   }
   el.innerHTML = h + '</ul>';
   return { el, chk: { ok: all, n, of: checks.length, bad: checks.filter(c => !c.ok).map(c => c.name) } };
+}
+// 재고 대조 카드 (표시만, 대표 12/22). build.py가 찍은 '재고 대조' 줄을 보여 줌
+function stockCard(log) {
+  const el = document.createElement('div'), L = log.split('\n');
+  const heads = L.filter(l => l.startsWith('재고 대조: '));
+  if (!heads.length) {
+    el.className = 'vchk err';
+    el.innerHTML = '<div class="vt">⚠ 재고 대조를 하지 못했습니다</div><small>발주서는 그대로 만들어졌어요. 아래 \'자세히\'의 기록을 확인해 주세요.</small>';
+    return el;
+  }
+  const short = L.filter(l => l.startsWith('  모자람 ')), miss = L.filter(l => l.startsWith('  재고 파일에 없음 ')), skip = L.filter(l => l.startsWith('  대조 안 함 '));
+  const lack = short.reduce((a, l) => a + Number((l.match(/-> (\d+)장 부족/) || [0, 0])[1]), 0);
+  el.className = 'vchk ' + (short.length || miss.length ? 'err' : 'ok');
+  let h = `<div class="vt">${short.length ? `📦 재고 모자람 ${short.length}개 상품 · ${lack.toLocaleString()}장 부족` : miss.length ? '📦 재고 파일에 없는 상품이 있습니다' : '📦 재고 충분 — 모자란 상품 없음'}</div>`;
+  h += '<small>발주서는 그대로 만들었습니다. 점검 시트 4번에도 같은 내용이 있어요.' + (heads.length > 1 ? ' (입고일별로 따로 셈)' : '') + '</small><ul>';
+  h += short.map(l => `<li class="vbad">${esc(l.trim().replace(/^모자람 /, '').replace(' -> ', ' → '))}</li>`).join('');
+  h += miss.map(l => `<li class="vbad">${esc(l.trim())}</li>`).join('');
+  h += skip.map(l => `<li><small>${esc(l.trim())}</small></li>`).join('');
+  el.innerHTML = h + '</ul>';
+  return el;
 }
 async function histAdd(meta, files) {
   const d = new Date(meta.time), id = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;

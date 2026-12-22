@@ -31,6 +31,8 @@ def info(path):
         wb = openpyxl.load_workbook(path, read_only=True)
     except Exception:
         return {'error': '엑셀 파일을 열 수 없습니다'}
+    if '완성품입출고현황' in wb.sheetnames and '상품목록' not in wb.sheetnames:
+        wb.close(); return {'stock': True}             # 재고 파일 (재고 대조용, stock.py)
     if '상품목록' not in wb.sheetnames:
         return {'error': "쿠팡 발주 파일이 아닌 것 같습니다 ('상품목록' 시트가 없음)"}
     ws = wb['상품목록']; ws.reset_dimensions()          # 파일에 적힌 크기가 틀린 경우가 있어서 다시 셈

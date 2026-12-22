@@ -5,7 +5,7 @@
 import os, sys, hashlib, subprocess
 
 # 발주서 결과에 영향을 주는 파일만 (검사기·미리보기는 빠짐)
-RULE_FILES = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'items.py', 'items.json']
+RULE_FILES = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'items.py', 'items.json', 'stock.py']
 
 
 def rule_version(read=None):
