@@ -182,12 +182,37 @@ if not orig_qty: orig_qty = {(r[0], r[3]): r[5] for r in rows}
 # ---------- 정렬 규칙 ----------
 SIZE_ORDER = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL']
 def size_key(s): return (0, SIZE_ORDER.index(s)) if s in SIZE_ORDER else (1, s)
-COLOR_FIRST = ['블랙','아이보리']
-def color_key(c): return (0, COLOR_FIRST.index(c)) if c in COLOR_FIRST else (1, c)
+# 피벗 색상 순서: 재고 파일(완성품입출고현황) 칼라 순서 (사용자 12/22). 3M·3H·기모M·기모H만 맞춤, 나머지 품목은 상관없음
+# 피벗은 표 하나에 색상 순서가 하나라 두 줄을 합친 순서를 씀. 파스텔블루는 블루 자리 (사용자 12/22)
+COLOR_BY_FAB = {
+    '3M': ['블랙','아이보리','네이비','모카','피치핑크','코발트블루','레드','그레이','퍼플'],
+    '기모M': ['블랙','아이보리','네이비','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','퍼플'],
+    '반팔': ['블랙','화이트','네이비','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','핑크'],   # 재고 파일 반팔티 (사용자 12/22: 쿠팡엔 파스텔블루로 옴)
+}
+COLOR_BY_FAB['3H'], COLOR_BY_FAB['기모H'] = COLOR_BY_FAB['3M'], COLOR_BY_FAB['기모M']
+COLOR_SEQ = ['블랙','아이보리','화이트','네이비','모카','피치핑크','코발트블루','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','핑크','퍼플']
+assert all([COLOR_SEQ.index(c) for c in l] == sorted(COLOR_SEQ.index(c) for c in l) for l in COLOR_BY_FAB.values())
+def color_key(c): return (0, COLOR_SEQ.index(c)) if c in COLOR_SEQ else (1, c)
+for r in rows:     # 순서가 정해지지 않은 새 색은 물어보고 정하기 (사용자 12/22)
+    if r[6] in COLOR_BY_FAB and r[10] and r[10] not in COLOR_BY_FAB[r[6]]:
+        r[11] = (r[11] + ', ' if r[11] else '') + f"색상 순서 미정: '{r[10]}'은 재고 파일 {r[6]} 칼라에 없음"
 def plain_key(v): return (1, v) if v.startswith('(') else (0, v)
-ORDER = {1: plain_key, 6: plain_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
+FAB_FIRST = ['반팔', '3M', '3H', '기모M', '기모H']      # 원단 순서 (사용자 12/22). 나머지는 뒤에 가나다순
+def fab_key(f): return (0, FAB_FIRST.index(f)) if f in FAB_FIRST else (1, plain_key(f))
+ORDER = {1: plain_key, 6: fab_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
 AXIS = [1, 6, 7, 8, 9, 10]          # 공유항목으로 둘 필드(피벗에 쓰는 필드)
-shared = {f: sorted({r[f] for r in rows}, key=ORDER[f]) for f in AXIS}
+# 발주 안 들어온 색도 '옷' 피벗에 빈칸 줄로 보이게 (사용자 12/22): 반팔·3M·3H·기모M·기모H, 센터마다.
+# 빈 줄(발주수량 없음)은 숨긴 '피벗데이터' 시트에만 넣고 '옷' 피벗만 그 시트를 씀. 원본데이터·나염 피벗은 그대로
+SHOW_COLORS = {f: ['파스텔블루' if c == '블루' else c for c in l if c != '파스텔블루'] for f, l in COLOR_BY_FAB.items()}   # 기모는 쿠팡 이름(파스텔블루)으로 보임
+FILL_ROWS = []
+for _ctr, _fab, _gar in OrderedDict.fromkeys((r[1], r[6], r[8]) for r in rows if r[6] in SHOW_COLORS):
+    _grp = [r for r in rows if (r[1], r[6], r[8]) == (_ctr, _fab, _gar)]
+    _have = {r[10] for r in _grp}
+    if '블루' in _have: _have.add('파스텔블루')
+    for _c in SHOW_COLORS[_fab]:
+        if _c not in _have: FILL_ROWS.append(['', _ctr, '', '', '', None, _fab, _grp[0][7], _gar, _grp[0][9], _c, ''])
+PROWS = rows + FILL_ROWS
+shared = {f: sorted({r[f] for r in PROWS}, key=ORDER[f]) for f in AXIS}
 idx = {f: {v: i for i, v in enumerate(shared[f])} for f in AXIS}
 
 # ---------- 시트 작성 ----------
@@ -224,7 +249,7 @@ tree = OrderedDict()
 for fab in shared[6]:
     g = OrderedDict()
     for gar in shared[8]:
-        cols = [c for c in shared[10] if any(r[6]==fab and r[8]==gar and r[10]==c for r in rows)]
+        cols = [c for c in shared[10] if any(r[6]==fab and r[8]==gar and r[10]==c for r in PROWS)]
         if cols: g[gar] = cols
     if g: tree[fab] = g
 sizes = shared[9]
@@ -613,32 +638,39 @@ for title, box in blocks:
 for col, w in zip('ABCDE', [9.4, 26.2, 13.1, 6.5, 7.1]):
     ws_bc.column_dimensions[col].width = w
 
+ws_pd = wb.create_sheet('피벗데이터'); ws_pd.sheet_state = 'hidden'     # '옷' 피벗 원본: 원본데이터 A~L + 빈 색 줄
+ws_pd.append(HEAD)
+for r in PROWS: ws_pd.append([v if v != '' else None for v in r[:12]])
 tmp = tempfile.mkdtemp(); base = os.path.join(tmp, 'base.xlsx'); wb.save(base)
 
 # ---------- 피벗 XML ----------
 N = len(rows)
-def cache_field(f):
+def cache_field(f, R=rows):
     name = HEAD[f]
     if f in AXIS:
         items = ''.join(f'<s v="{escape(v, {chr(34):"&quot;"})}"/>' for v in shared[f])
         return f'<cacheField name="{name}" numFmtId="0"><sharedItems count="{len(shared[f])}">{items}</sharedItems></cacheField>'
     if f == 5:
-        q = [r[5] for r in rows]
-        return (f'<cacheField name="{name}" numFmtId="0"><sharedItems containsSemiMixedTypes="0" containsString="0" '
+        q = [r[5] for r in R if r[5] is not None]; nb = len(q) < len(R)
+        return (f'<cacheField name="{name}" numFmtId="0"><sharedItems{" containsBlank=\"1\"" if nb else ""} containsSemiMixedTypes="0" containsString="0" '
                 f'containsNumber="1" containsInteger="1" minValue="{min(q)}" maxValue="{max(q)}"/></cacheField>')
-    blank = any(r[f] == '' for r in rows)
+    blank = any(r[f] == '' for r in R)
     return f'<cacheField name="{name}" numFmtId="0"><sharedItems{" containsBlank=\"1\"" if blank else ""}/></cacheField>'
 NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
-cdef = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheDefinition {NS} r:id="rId1" '
-        f'refreshOnLoad="1" refreshedBy="Claude" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="{N}">'
-        f'<cacheSource type="worksheet"><worksheetSource ref="A1:L{N+1}" sheet="원본데이터"/></cacheSource>'
-        f'<cacheFields count="12">{"".join(cache_field(f) for f in range(12))}</cacheFields></pivotCacheDefinition>')
+def cdef_xml(R, sheet):
+    return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheDefinition {NS} r:id="rId1" '
+        f'refreshOnLoad="1" refreshedBy="Claude" createdVersion="6" refreshedVersion="6" minRefreshableVersion="3" recordCount="{len(R)}">'
+        f'<cacheSource type="worksheet"><worksheetSource ref="A1:L{len(R)+1}" sheet="{sheet}"/></cacheSource>'
+        f'<cacheFields count="12">{"".join(cache_field(f, R) for f in range(12))}</cacheFields></pivotCacheDefinition>')
 def rec_val(r, f):
     if f in AXIS: return f'<x v="{idx[f][r[f]]}"/>'
-    if f == 5: return f'<n v="{r[5]}"/>'
+    if f == 5: return '<m/>' if r[5] is None else f'<n v="{r[5]}"/>'
     return '<m/>' if r[f] == '' else f'<s v="{escape(r[f], {chr(34):"&quot;"})}"/>'
-crec = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheRecords {NS} count="{N}">'
-        + ''.join('<r>' + ''.join(rec_val(r, f) for f in range(12)) + '</r>' for r in rows) + '</pivotCacheRecords>')
+def crec_xml(R):
+    return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotCacheRecords {NS} count="{len(R)}">'
+        + ''.join('<r>' + ''.join(rec_val(r, f) for f in range(12)) + '</r>' for r in R) + '</pivotCacheRecords>')
+# 캐시1: 원본데이터 (나염 피벗), 캐시2: 피벗데이터 (옷 피벗, 빈 색 줄 포함)
+CACHES = {1: (cdef_xml(rows, '원본데이터'), crec_xml(rows)), 2: (cdef_xml(PROWS, '피벗데이터'), crec_xml(PROWS))}
 
 def pfield(f, axis_map, sub0=()):
     if f == 5: return '<pivotField dataField="1" showAll="0"/>'
@@ -660,8 +692,8 @@ def pformats(fields):
          '<pivotArea dataOnly="0" labelOnly="1" grandCol="1" outline="0" fieldPosition="0"/>']          # 총합계 열
     A += [f'<pivotArea dataOnly="0" labelOnly="1" fieldPosition="0"><references count="1"><reference field="{f}" count="0"/></references></pivotArea>' for f in fields]
     return f'<formats count="{len(A)}">' + ''.join(f'<format dxfId="{GRID_DXF}">{a}</format>' for a in A) + '</formats>'
-def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci):
-    return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotTableDefinition {NS} name="{name}" cacheId="1" '
+def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci, cid):
+    return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<pivotTableDefinition {NS} name="{name}" cacheId="{cid}" '
             'applyNumberFormats="0" applyBorderFormats="0" applyFontFormats="0" applyPatternFormats="0" applyAlignmentFormats="0" '
             'applyWidthHeightFormats="1" dataCaption="값" grandTotalCaption="총합계" updatedVersion="6" minRefreshableVersion="3" useAutoFormatting="1" '
             'itemPrintTitles="1" createdVersion="6" indent="0" outline="1" outlineData="1" multipleFieldFilters="0" rowHeaderCaption="행 레이블" colHeaderCaption="열 레이블">'
@@ -677,29 +709,31 @@ def ptable(name, ref, fdr, fields_xml, rowf, ri, colf, ci):
             + f'{STYLE}</pivotTableDefinition>')
 am1 = {1: 'axisPage', 6: 'axisRow', 8: 'axisRow', 10: 'axisRow', 9: 'axisCol'}
 pt1 = ptable('피벗 테이블1', ref1, 2, ''.join(pfield(f, am1, sub0=(6,)) for f in range(12)), [6, 8, 10], row_items,
-             [9], [f'<i><x v="{idx[9][sz]}"/></i>' for sz in sizes] + ['<i t="grand"><x/></i>'])
+             [9], [f'<i><x v="{idx[9][sz]}"/></i>' for sz in sizes] + ['<i t="grand"><x/></i>'], 2)
 am2 = {1: 'axisPage', 7: 'axisRow', 10: 'axisRow'}
-pt2 = ptable('피벗 테이블2', ref2, 1, ''.join(pfield(f, am2, sub0=(7,)) for f in range(12)), [7, 10], row_items2, [], ['<i/>'])
+pt2 = ptable('피벗 테이블2', ref2, 1, ''.join(pfield(f, am2, sub0=(7,)) for f in range(12)), [7, 10], row_items2, [], ['<i/>'], 1)
 
 # ---------- zip 재조립 ----------
 z = zipfile.ZipFile(base); files = {n: z.read(n) for n in z.namelist()}; z.close()
 RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
-files['xl/pivotCache/pivotCacheDefinition1.xml'] = cdef.encode()
-files['xl/pivotCache/pivotCacheRecords1.xml'] = crec.encode()
-files['xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels'] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    f'<Relationship Id="rId1" Type="{RT}/pivotCacheRecords" Target="pivotCacheRecords1.xml"/></Relationships>').encode()
+for k, (cd, cr) in CACHES.items():
+    files[f'xl/pivotCache/pivotCacheDefinition{k}.xml'] = cd.encode()
+    files[f'xl/pivotCache/pivotCacheRecords{k}.xml'] = cr.encode()
+    files[f'xl/pivotCache/_rels/pivotCacheDefinition{k}.xml.rels'] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="{RT}/pivotCacheRecords" Target="pivotCacheRecords{k}.xml"/></Relationships>').encode()
+PT_CACHE = {1: 2, 2: 1}        # 피벗1(옷) -> 캐시2, 피벗2(나염) -> 캐시1
 for i, pt in ((1, pt1), (2, pt2)):
     files[f'xl/pivotTables/pivotTable{i}.xml'] = pt.encode()
     files[f'xl/pivotTables/_rels/pivotTable{i}.xml.rels'] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        f'<Relationship Id="rId1" Type="{RT}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/></Relationships>').encode()
+        f'<Relationship Id="rId1" Type="{RT}/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition{PT_CACHE[i]}.xml"/></Relationships>').encode()
     sr = f'xl/worksheets/_rels/sheet{i}.xml.rels'
     rel = f'<Relationship Id="rIdPT{i}" Type="{RT}/pivotTable" Target="../pivotTables/pivotTable{i}.xml"/>'
     if sr in files: files[sr] = files[sr].replace(b'</Relationships>', rel.encode() + b'</Relationships>')
     else: files[sr] = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rel}</Relationships>').encode()
 files['xl/_rels/workbook.xml.rels'] = files['xl/_rels/workbook.xml.rels'].replace(b'</Relationships>',
-    f'<Relationship Id="rIdPC1" Type="{RT}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>'.encode())
+    ''.join(f'<Relationship Id="rIdPC{k}" Type="{RT}/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition{k}.xml"/>' for k in CACHES).encode() + b'</Relationships>')
 wx = files['xl/workbook.xml'].decode()
-pc = '<pivotCaches><pivotCache cacheId="1" r:id="rIdPC1"/></pivotCaches>'
+pc = '<pivotCaches>' + ''.join(f'<pivotCache cacheId="{k}" r:id="rIdPC{k}"/>' for k in CACHES) + '</pivotCaches>'
 pc = pc.replace('<pivotCache ', f'<pivotCache xmlns:r="{RT}" ')
 wx = re.sub(r'(<calcPr[^>]*/>)', lambda m: m.group(1) + pc, wx, count=1) if '<calcPr' in wx else wx.replace('</sheets>', '</sheets>' + pc)
 files['xl/workbook.xml'] = wx.encode()
@@ -720,9 +754,9 @@ for _nm, _rid in re.findall(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', wx
     files[_fp] = _x.encode()
 ct = files['[Content_Types].xml'].decode()
 M = 'application/vnd.openxmlformats-officedocument.spreadsheetml'
-ct = ct.replace('</Types>',
-    f'<Override PartName="/xl/pivotCache/pivotCacheDefinition1.xml" ContentType="{M}.pivotCacheDefinition+xml"/>'
-    f'<Override PartName="/xl/pivotCache/pivotCacheRecords1.xml" ContentType="{M}.pivotCacheRecords+xml"/>'
+ct = ct.replace('</Types>', ''
+    + ''.join(f'<Override PartName="/xl/pivotCache/pivotCacheDefinition{k}.xml" ContentType="{M}.pivotCacheDefinition+xml"/>'
+              f'<Override PartName="/xl/pivotCache/pivotCacheRecords{k}.xml" ContentType="{M}.pivotCacheRecords+xml"/>' for k in CACHES) +
     f'<Override PartName="/xl/pivotTables/pivotTable1.xml" ContentType="{M}.pivotTable+xml"/>'
     f'<Override PartName="/xl/pivotTables/pivotTable2.xml" ContentType="{M}.pivotTable+xml"/></Types>')
 files['[Content_Types].xml'] = ct.encode()
