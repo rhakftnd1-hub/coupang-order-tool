@@ -232,7 +232,7 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
@@ -451,7 +451,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         if (!tok()) hm.textContent = '담당자 열쇠가 없는 PC라서 작업 기록에 올리지 않았습니다. (파일은 위에서 받으세요)';
         else {
           hm.textContent = '작업 기록에 올리는 중…';
-          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, chk: vc.chk }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
+          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, chk: vc.chk, ver: (log.split('\n').find(l => l.startsWith('규칙버전: ')) || '').slice(6) }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
           catch (e) { hm.className = 'bad'; hm.textContent = '작업 기록에 올리지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; }
         }
       }
@@ -815,7 +815,7 @@ function histShow() {
     const d = new Date(r.time), m = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
     if (m !== mon) { mon = m; html += `<div class="hmonth">${m} · ${list.filter(x => { const y = new Date(x.time); return y.getFullYear() === d.getFullYear() && y.getMonth() === d.getMonth(); }).length}건</div>`; }
     const ck = r.chk ? (r.chk.ok ? '✅ ' : '❌ ') : '';
-    const ckT = r.chk ? (r.chk.ok ? ` · 검사 ${r.chk.n}/${r.chk.of} 통과` : ` · 검사 실패: ${r.chk.bad.join(', ')}`) : '';
+    const ckT = (r.chk ? (r.chk.ok ? ` · 검사 ${r.chk.n}/${r.chk.of} 통과` : ` · 검사 실패: ${r.chk.bad.join(', ')}`) : '') + (r.ver ? ` · 규칙 버전 ${r.ver}` : '');
     html += `<div class="hrow"><div class="t" title="${esc(r.title + ' · ' + sub(r) + ckT)}">${ck}<b>${esc(r.title)}</b> <span>${esc(sub(r))}</span></div>`
       + `<span class="w">${histWhen(r.time).slice(5)}</span>`
       + (r.files || []).map((f, i) => `<a class="hdl${f.bc ? ' bc' : ''}" href="#" title="${esc(f.name)}" data-id="${esc(r.id)}" data-f="${i}">${f.bc ? '바코드' : '발주서'}</a>`).join('')
