@@ -196,7 +196,9 @@ for r in rows:     # 순서가 정해지지 않은 새 색은 물어보고 정�
     if r[6] in COLOR_BY_FAB and r[10] and r[10] not in COLOR_BY_FAB[r[6]]:
         r[11] = (r[11] + ', ' if r[11] else '') + f"색상 순서 미정: '{r[10]}'은 재고 파일 {r[6]} 칼라에 없음"
 def plain_key(v): return (1, v) if v.startswith('(') else (0, v)
-ORDER = {1: plain_key, 6: plain_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
+FAB_FIRST = ['3M', '3H', '기모M', '기모H']      # 원단 순서 (사용자 12/22). 나머지는 뒤에 가나다순
+def fab_key(f): return (0, FAB_FIRST.index(f)) if f in FAB_FIRST else (1, plain_key(f))
+ORDER = {1: plain_key, 6: fab_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
 AXIS = [1, 6, 7, 8, 9, 10]          # 공유항목으로 둘 필드(피벗에 쓰는 필드)
 # 발주 안 들어온 색도 '옷' 피벗에 빈칸 줄로 보이게 (사용자 12/22): 3M·3H·기모M·기모H, 센터마다.
 # 빈 줄(발주수량 없음)은 숨긴 '피벗데이터' 시트에만 넣고 '옷' 피벗만 그 시트를 씀. 원본데이터·나염 피벗은 그대로
