@@ -181,6 +181,7 @@
       <div id="histMsg"></div>
       <input id="histFind" class="hfind hidden" placeholder="찾기: 날짜(1222)·센터·발주번호 등" autocomplete="off">
       <div id="histList"></div>
+      <div style="text-align:right;margin-top:10px"><button type="button" class="lnk hidden" id="histClear" style="color:var(--err)">🗑 기록 전체 삭제</button></div>
     </div>
   </div>
 
@@ -790,16 +791,38 @@ async function histDelete(id) {
   histJobs = await histChange(jobs => jobs.filter(j => j.id !== id), `기록 삭제: ${job.title}`);
   for (const f of job.files || []) { try { await hApi('DELETE', f.path, { message: `기록 삭제: ${f.name}`, sha: f.sha, branch: 'main' }); } catch (e) {} }
 }
+// 기록 전체 삭제 (사용자 12/22): 지금 보이는 기록을 목록에서 먼저 빼고 파일을 하나씩 지움.
+// 그사이 다른 PC가 새로 올린 기록은 남김. 정답(golden/)은 건드리지 않음
+async function histDeleteAll(progress) {
+  const jobs = histJobs.slice(), ids = new Set(jobs.map(j => j.id));
+  histJobs = await histChange(cur => cur.filter(j => !ids.has(j.id)), `기록 전체 삭제: ${jobs.length}건`);
+  const files = jobs.flatMap(j => j.files || []); let bad = 0;
+  for (let i = 0; i < files.length; i++) {
+    progress(i + 1, files.length);
+    try { await hApi('DELETE', files[i].path, { message: `기록 전체 삭제: ${files[i].name}`, sha: files[i].sha, branch: 'main' }); } catch (e) { bad++; }
+  }
+  return { n: jobs.length, bad };
+}
+$('histClear').onclick = async () => {
+  if (!histJobs.length) return;
+  if (!confirm(`작업 기록 ${histJobs.length}건을 전부 지울까요? 모든 PC의 작업 기록에서 지워지고 되돌릴 수 없습니다. (이미 내 컴퓨터에 받은 파일은 지워지지 않습니다)`)) return;
+  const b = $('histClear'); b.disabled = true;
+  try {
+    const r = await histDeleteAll((i, n) => b.textContent = `지우는 중… ${i}/${n}`);
+    histMsg(`작업 기록 ${r.n}건을 지웠습니다.` + (r.bad ? ` (파일 ${r.bad}개는 저장소에서 못 지웠지만 목록에서는 빠졌습니다)` : ''), 'ok');
+  } catch (err) { histMsg('지우지 못했습니다: ' + esc(err.message)); }
+  b.disabled = false; b.textContent = '🗑 기록 전체 삭제'; histShow();
+};
 const histWhen = t => { const d = new Date(t); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const histMsg = (h, cls) => $('histMsg').innerHTML = h ? `<div class="msg ${cls || 'err'}">${h}</div>` : '';
 async function histLoad() {
   $('histKey').classList.toggle('hidden', !!tok());
-  if (!tok()) { histOk = false; histJobs = []; $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg('이 PC에는 담당자 열쇠가 없어서 작업 기록을 볼 수 없습니다. 위 칸에 열쇠를 넣어 주세요. (발주서 만들기는 열쇠 없이도 됩니다)', 'warn'); return; }
+  if (!tok()) { histOk = false; histJobs = []; $('histClear').classList.add('hidden'); $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg('이 PC에는 담당자 열쇠가 없어서 작업 기록을 볼 수 없습니다. 위 칸에 열쇠를 넣어 주세요. (발주서 만들기는 열쇠 없이도 됩니다)', 'warn'); return; }
   $('histN').textContent = '(불러오는 중…)'; histMsg('');
   try {
     if (!(await hApi('GET', null))) throw new Error('기록 저장소를 열 수 없습니다. 열쇠에 coupang-order-history 저장소 권한을 추가해 주세요 (사용 설명서 README의 담당자 열쇠 부분).');
     histJobs = (await histIndex()).jobs; histOk = true; histShow();
-  } catch (e) { histOk = false; $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg(esc(e.message)); }
+  } catch (e) { histOk = false; $('histClear').classList.add('hidden'); $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg(esc(e.message)); }
 }
 function histShow() {
   const all = histJobs.slice().sort((a, b) => b.time - a.time);
@@ -807,6 +830,7 @@ function histShow() {
   const sub = r => [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
   const list = q ? all.filter(r => [r.title, sub(r), histWhen(r.time), ...(r.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q)) : all;
   $('histN').textContent = q ? `(${list.length} / ${all.length}건)` : `(${all.length}건)`;
+  $('histClear').classList.toggle('hidden', !all.length);
   $('histFind').classList.toggle('hidden', all.length < 2);
   if (!all.length) { $('histList').innerHTML = '<p class="note">아직 기록이 없습니다. 발주서를 만들면 여기에 쌓입니다.</p>'; return; }
   if (!list.length) { $('histList').innerHTML = '<p class="note">찾는 기록이 없습니다.</p>'; return; }
