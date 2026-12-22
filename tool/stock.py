@@ -20,8 +20,8 @@ def is_stock_file(path):
     except Exception: return False
 
 
-def read_stock(path):
-    """-> {(품명, 칼라, 사이즈): 수량 또는 None(칸이 비었거나 숫자가 아님)}"""
+def read_stock(path, pos=None):
+    """-> {(품명, 칼라, 사이즈): 수량 또는 None(칸이 비었거나 숫자가 아님)}. pos를 주면 {같은 키: (행, 열)} (1부터)를 채움"""
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     if SHEET not in wb.sheetnames: raise ValueError(f"재고 파일에 '{SHEET}' 시트가 없습니다")
     rows = [list(r) for r in wb[SHEET].iter_rows(values_only=True)]
@@ -36,11 +36,12 @@ def read_stock(path):
         if j > g and grp[j]: break                    # 다음 묶음(날짜 등) 시작
         if hdr[j]: cols[hdr[j].upper()] = j
     st, empty = {}, 0
-    for r in rows[hy + 1:]:
+    for y, r in enumerate(rows[hy + 1:], start=hy + 2):
         item, col = _s(r[ip] if ip < len(r) else None), _s(r[ic] if ic < len(r) else None)
         if not item or not col: continue
         for sz, j in cols.items():
             v = r[j] if j < len(r) else None
+            if pos is not None and (item, col, sz) not in pos: pos[(item, col, sz)] = (y, j + 1)
             if isinstance(v, (int, float)): st[(item, col, sz)] = int(round(v))
             else: st[(item, col, sz)] = None; empty += 1
     if st and all(v is None for v in st.values()):
@@ -84,6 +85,36 @@ def compare(lines, st):
 
 def check(stock_path, result):
     return compare(order_lines(result), read_stock(stock_path))
+
+
+def mark(stock_path, c, out_path, pos):
+    """재고 파일 사본의 '현 재고' 칸 중 모자란 칸을 빨갛게 칠하고 메모를 닮 (대표 12/22). 원본 재고 파일은 그대로.
+    모자란 칸이 없으면 만들지 않음 -> 만든 칸 수"""
+    if not c['short']: return 0
+    from openpyxl.styles import PatternFill, Font, Border, Side
+    from openpyxl.styles.differential import DifferentialStyle
+    from openpyxl.formatting.rule import Rule
+    from openpyxl.comments import Comment
+    wb = openpyxl.load_workbook(stock_path)              # 수식 그대로 (엑셀이 열 때 다시 계산)
+    ws = wb[SHEET]
+    # 재고 파일에 원래 있는 '재고 적음' 연분홍 조건부 서식과 헷갈리지 않게 진한 빨강 + 흰 굵은 글씨 + 굵은 테두리.
+    # 조건부 서식이 칸 색보다 앞서므로, 우리 표시도 조건부 서식으로 넣고 맨 앞 순서로 둠
+    red, wf = PatternFill('solid', fgColor='FF0000', bgColor='FF0000'), Font(color='FFFFFF', bold=True)
+    th = Side(style='thick', color='C00000'); bd = Border(left=th, right=th, top=th, bottom=th)
+    cells = []
+    for it, col, sz, q, have, lack, p in c['short']:
+        if (it, col, sz) not in pos: continue
+        cell = ws.cell(*pos[(it, col, sz)]); cell.fill = red; cell.font = wf; cell.border = bd
+        cm = Comment(f'이번 발주 {q}장 / 현 재고 {have}장\n-> {lack}장 부족' + ('\n(나염 포함)' if p else ''), '발주서 정리')
+        cm.width, cm.height = 160, 60; cell.comment = cm; cells.append(cell.coordinate)
+    old = [r for cf in ws.conditional_formatting for r in cf.rules]
+    for r in old: r.priority = (r.priority or 0) + len(cells)
+    for k, ref in enumerate(cells, start=1):
+        rl = Rule(type='expression', formula=['TRUE'], stopIfTrue=True, dxf=DifferentialStyle(fill=red, font=wf))
+        ws.conditional_formatting.add(ref, rl); rl.priority = k
+    n = len(cells)
+    wb.save(out_path)
+    return n
 
 
 def report(c):

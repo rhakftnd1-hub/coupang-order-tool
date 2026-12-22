@@ -60,6 +60,7 @@
   a.dl .big { font-weight:800; color:var(--ok); font-size:16px; }
   a.dl .small { font-size:12px; color:var(--sub); overflow-wrap:anywhere; }
   a.dl.bc { border-color:#c7d2fe; background:#eef2ff; } a.dl.bc .big { color:#3730a3; } a.dl.bc .ico { background:#e0e7ff; color:#3730a3; }
+  a.dl.st { grid-column:1 / -1; border-color:#fecaca; background:#fef2f2; } a.dl.st .big { color:#9c0006; } a.dl.st .ico { background:#fee2e2; color:#9c0006; }
   .sum { font-size:14px; margin-top:8px; }
   .vchk { border-radius:12px; padding:12px 16px; margin:0 0 12px; font-size:14px; }
   .vchk.ok { background:var(--ok-l); border:1px solid #bbf7d0; }
@@ -440,14 +441,15 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         const reg = nm[0] || '', arr = nm[1] ? `(${nm[1]}입고)` : '';
         const dls = document.createElement('div'); dls.className = 'dls';
         outs.sort((a, b) => a.length - b.length).forEach(x => {
-          const isBc = x.includes('_바코드'); const ext = x.slice(x.lastIndexOf('.'));
+          const isBc = x.includes('_바코드'), isSt = x.includes('_재고표시'); const ext = x.slice(x.lastIndexOf('.'));
           const bytes = py.FS.readFile('/out/' + x);
-          const name = uniq(`${reg}_${isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
+          const name = uniq(`${reg}_${isSt ? '재고부족표시' : isBc ? '쿠팡바코드' : '쿠팡발주서'}${arr}${ext}`);
           made.push(name);
-          const blob = new Blob([bytes], {type: 'application/octet-stream'}); saved.push({ name, bc: isBc, blob });
-          const a = document.createElement('a'); a.className = 'dl' + (isBc ? ' bc' : '');
+          const blob = new Blob([bytes], {type: 'application/octet-stream'});
+          if (!isSt) saved.push({ name, bc: isBc, blob });          // 재고 파일 사본은 작업 기록에 저장하지 않음
+          const a = document.createElement('a'); a.className = 'dl' + (isBc ? ' bc' : isSt ? ' st' : '');
           a.href = URL.createObjectURL(blob); a.download = name;
-          a.innerHTML = `<div class="ico">${isBc ? '||||' : 'XLSX'}</div><div><div class="big">${isBc ? '바코드' : '발주서'}</div><div class="small">${esc(name)}</div></div>`;
+          a.innerHTML = `<div class="ico">${isSt ? '재고' : isBc ? '||||' : 'XLSX'}</div><div><div class="big">${isSt ? '재고 파일 (모자란 칸 빨강)' : isBc ? '바코드' : '발주서'}</div><div class="small">${esc(name)}</div></div>`;
           dls.appendChild(a);
         });
         const vc = verifyCard(outs); box.appendChild(vc.el);
@@ -754,7 +756,7 @@ async function histChange(change, message) {    // 최신 목록을 받아 바�
 // 발주서 검사 (사용자 12/22): 만든 코드와 따로 쓴 tool/verify.py가 원본과 완성 파일을 칸 단위로 맞춰 봄
 function verifyCard(outs) {
   const el = document.createElement('div');
-  const res = outs.find(x => !x.includes('_바코드')), bc = outs.find(x => x.includes('_바코드'));
+  const res = outs.find(x => !x.includes('_바코드') && !x.includes('_재고표시')), bc = outs.find(x => x.includes('_바코드'));
   let checks;
   try {
     py.globals.set('VARGS', py.toPy(['/out/' + res, bc ? '/out/' + bc : null, '/in/src.xlsx']));
@@ -795,7 +797,7 @@ function stockCard(log) {
   const lack = short.reduce((a, l) => a + Number((l.match(/-> (\d+)장 부족/) || [0, 0])[1]), 0);
   el.className = 'vchk ' + (short.length || miss.length ? 'err' : 'ok');
   let h = `<div class="vt">${short.length ? `📦 재고 모자람 ${short.length}개 상품 · ${lack.toLocaleString()}장 부족` : miss.length ? '📦 재고 파일에 없는 상품이 있습니다' : '📦 재고 충분 — 모자란 상품 없음'}</div>`;
-  h += '<small>발주서는 그대로 만들었습니다. 점검 시트 4번에도 같은 내용이 있어요.' + (heads.length > 1 ? ' (입고일별로 따로 셈)' : '') + '</small><ul>';
+  h += '<small>발주서는 그대로 만들었습니다. 점검 시트 4번에도 같은 내용이 있어요.' + (L.some(l => l.startsWith('재고 표시 파일: ')) ? ' 아래 <b>재고 파일</b>을 받으면 완성품입출고현황 현 재고 칸 중 모자란 칸이 빨갛고, 칸에 메모가 달려 있어요.' : '') + (heads.length > 1 ? ' (입고일별로 따로 셈)' : '') + '</small><ul>';
   h += short.map(l => `<li class="vbad">${esc(l.trim().replace(/^모자람 /, '').replace(' -> ', ' → '))}</li>`).join('');
   h += miss.map(l => `<li class="vbad">${esc(l.trim())}</li>`).join('');
   h += skip.map(l => `<li><small>${esc(l.trim())}</small></li>`).join('');

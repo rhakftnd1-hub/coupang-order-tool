@@ -571,7 +571,8 @@ ws_c.conditional_formatting.add(f'D{y+1}:F{y2}', FormulaRule(formula=[f'OR($E{y+
 # 4) 재고 대조 (표시만, 대표 12/22)
 if STOCK:
     import stock as _stock
-    _sc = _stock.compare([(r[6] or '', r[7] or '', str(r[9] or '').upper(), r[10] or '', r[5]) for r in rows], _stock.read_stock(STOCK))
+    _pos = {}
+    _sc = _stock.compare([(r[6] or '', r[7] or '', str(r[9] or '').upper(), r[10] or '', r[5]) for r in rows], _stock.read_stock(STOCK, _pos))
     y = y2 + 3
     ws_c.cell(y - 1, 1, f'4. 재고 대조 — 재고 파일 {os.path.basename(STOCK)} 완성품입출고현황 \'현 재고\' (발주서는 그대로, 표시만)').font = bold
     for x, h in enumerate(['품명', '칼라', '사이즈', '발주', '재고', '부족', '비고'], start=1): hcell(y, x, h)
@@ -585,6 +586,8 @@ if STOCK:
     yy = y + 1 + max(len(_lines), 1)
     ws_c.cell(yy, 1, f"재고 충분 {_sc['ok']}개 상품" + (f" · 대조 안 함 {_sc['skipped']:,}장 ({', '.join(_sc['skipped_kinds'])})" if _sc['skipped'] else '')).font = Font(name=F, size=9, color='595959')
     print(_stock.report(_sc))
+    _mk = (out[:-5] if out.endswith('.xlsx') else out) + '_재고표시.xlsx'      # 재고 파일 사본에 모자란 칸 표시
+    if _stock.mark(STOCK, _sc, _mk, _pos): print(f'재고 표시 파일: {_mk}')
 for col, w in zip('ABCDEFGHI', [30, 11, 16, 10, 12, 11, 40, 14, 16]): ws_c.column_dimensions[col].width = w
 ws_c.freeze_panes = 'A4'
 
