@@ -206,7 +206,7 @@ def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
     one = len(alt) < len(b3)
     if one: b3, boxes = alt, bx
     if len(b3) <= MAX_BOX:
-        # 택배는 짤짤이를 40장 넘겨 합치지 않음: 순서대로 끊고 마지막 박스에 짤짤이 (사용자 12/18, 안성5 6박스)
+        # 박스 줄이기 뒤 마지막 박스가 가벼우면 보정 (12/18 '40장 넘겨 합치지 않음'은 12/22에 바뀜: 박스를 줄일 수 있으면 기준표까지)
         _GIMO_M_ONE = one                       # 기모M 1장 기준을 골랐으면 마지막 박스 보정도 같은 기준으로
         try:
             b3, moves = rebalance_last(b3, cap_fn)
