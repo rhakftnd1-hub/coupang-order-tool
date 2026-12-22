@@ -68,7 +68,25 @@
   .vchk.ok .vt { color:var(--ok); } .vchk.err .vt { color:var(--err); }
   .vchk ul { margin:6px 0 0; padding-left:20px; } .vchk li { margin:2px 0; }
   .vchk .vbad { color:var(--err); } .vchk small { color:var(--sub); }
-  .vchk details { margin-top:6px; } .vchk summary { cursor:pointer; color:var(--sub); font-size:13px; }
+  .vchk details { margin-top:6px; }
+  .sctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 4px; font-size:14px; }
+  .sctl select { padding:5px 8px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:0; background:#fff; padding:5px 12px; font-size:14px; cursor:pointer; color:var(--sub); }
+  .seg button.on { background:var(--accent-l); color:var(--accent); font-weight:700; }
+  .stot { font-size:15px; margin:6px 0 2px; } .stot b { font-size:24px; } .stot small { color:var(--sub); }
+  .ssec { border-top:1px solid var(--line); margin-top:14px; padding-top:10px; } .ssec h4 { margin:0 0 6px; font-size:15px; }
+  .sgrid { display:grid; grid-template-columns:1fr 1fr; gap:0 24px; } @media (max-width:700px) { .sgrid { grid-template-columns:1fr; } }
+  #stChart { position:relative; overflow:hidden; } .sax { font-size:11px; fill:#6b7280; }
+  .stip { position:absolute; pointer-events:none; background:#1f2937; color:#fff; font-size:12.5px; padding:5px 9px; border-radius:6px; white-space:nowrap; line-height:1.4; }
+  .sbars { font-size:13px; } .sbar { display:grid; grid-template-columns:minmax(70px,9em) 1fr auto; gap:8px; align-items:center; padding:2px 0; }
+  .sbar .sl { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .sbar .st { height:10px; } .sbar .st i { display:block; height:10px; background:#2370cd; border-radius:0 4px 4px 0; }
+  .sbar .sv { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; } .sbar .sv small { color:var(--sub); display:inline-block; min-width:4.2em; }
+  .smore summary { cursor:pointer; color:var(--sub); font-size:13px; margin-top:4px; }
+  .sheatw { overflow-x:auto; } .sheat { border-collapse:separate; border-spacing:2px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .sheat th { font-weight:600; padding:3px 8px; text-align:center; white-space:nowrap; } .sheat tr th:first-child { text-align:left; }
+  .sheat td { min-width:44px; text-align:center; padding:4px 6px; border-radius:4px; } .sheat td.z { background:#f6f7f9; } .sheat td.tot { color:var(--sub); }
+  .stab { border-collapse:collapse; font-size:13px; } .stab td, .stab th { border:1px solid var(--line); padding:2px 10px; } .stab td:last-child { text-align:right; } .vchk summary { cursor:pointer; color:var(--sub); font-size:13px; }
   .bad { color:var(--err); font-weight:700; }
   details { margin-top:12px; }
   pre { white-space:pre-wrap; font-size:12.5px; background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:12px; max-height:360px; overflow:auto; }
@@ -184,6 +202,27 @@
     </div>
   </div>
 
+  <div id="stats" class="card">
+    <div class="hist-head" id="stHead" role="button" tabindex="0" aria-expanded="false"><span>📊 발주 통계</span><span class="arrow" id="stArrow">▸ 펼치기</span></div>
+    <div id="stBody" class="hidden">
+      <p class="note" style="margin:8px 0 0">작업 기록에 있는 발주서의 장수를 모았습니다. 날짜는 <b>발주등록일</b> 기준이고, 같은 발주를 여러 번 만들었으면 마지막에 만든 것만 셉니다. 작업 기록에서 지운 작업은 빠집니다. <a id="stReload" style="color:var(--accent);cursor:pointer">새로 계산</a></p>
+      <div class="sctl">기간 <select id="stPer"><option value="3">최근 3개월</option><option value="6">최근 6개월</option><option value="y">올해</option><option value="all">전체</option></select>
+        <span class="seg" id="stUnit" data-v="m"><button type="button" data-v="m" class="on">월별</button><button type="button" data-v="w">주별</button></span></div>
+      <div id="stMsg"></div>
+      <div id="stOut" class="hidden">
+        <div class="stot" id="stTotal"></div>
+        <div id="stChart"></div>
+        <details class="smore"><summary>표로 보기</summary><div id="stTable"></div></details>
+        <div class="sgrid">
+          <div class="ssec"><h4>원단별</h4><div id="stFab"></div></div>
+          <div class="ssec"><h4>센터별</h4><div id="stCtr"></div></div>
+        </div>
+        <div class="ssec"><h4>품목별 (원단 · 옷)</h4><div id="stGar"></div></div>
+        <div class="ssec"><h4>색상 · 사이즈 <select id="stKind" style="margin-left:6px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;font-size:13px"></select></h4><div class="sheatw" id="stHeat"></div></div>
+      </div>
+    </div>
+  </div>
+
   <div class="foot"><p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송되지 않습니다. 담당자 열쇠가 있는 PC는 만든 결과 파일을 비공개 기록 저장소(작업 기록)에 올립니다.</p>
     <a id="openList">📋 등록한 품목 보기</a></div>
 </main>
@@ -232,7 +271,7 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'stats.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
@@ -444,6 +483,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
           dls.appendChild(a);
         });
         const vc = verifyCard(outs); box.appendChild(vc.el);
+        let st = null; try { st = statsOf('/out/' + outs.find(x => !x.includes('_바코드'))); } catch (e) { console.warn('통계 줄 계산 실패', e); }
         box.appendChild(dls);
         const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
         ok = true; nOk++;
@@ -451,7 +491,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         if (!tok()) hm.textContent = '담당자 열쇠가 없는 PC라서 작업 기록에 올리지 않았습니다. (파일은 위에서 받으세요)';
         else {
           hm.textContent = '작업 기록에 올리는 중…';
-          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, chk: vc.chk }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
+          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, chk: vc.chk }, saved, st); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
           catch (e) { hm.className = 'bad'; hm.textContent = '작업 기록에 올리지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; }
         }
       }
@@ -774,7 +814,7 @@ _r
   el.innerHTML = h + '</ul>';
   return { el, chk: { ok: all, n, of: checks.length, bad: checks.filter(c => !c.ok).map(c => c.name) } };
 }
-async function histAdd(meta, files) {
+async function histAdd(meta, files, st) {
   const d = new Date(meta.time), id = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
   const out = [];
   for (const f of files) {
@@ -784,10 +824,12 @@ async function histAdd(meta, files) {
   }
   histJobs = await histChange(jobs => [{ id, ...meta, files: out }, ...jobs.filter(j => j.id !== id)], `기록 추가: ${meta.title}`);
   histShow();
+  if (st) { try { await statsSave({ [id]: st }, `통계: ${meta.title}`); if (stMap && !$('stBody').classList.contains('hidden')) statsShow(); } catch (e) { console.warn('통계 저장 실패 (통계를 열면 다시 계산함)', e); } }
 }
 async function histDelete(id) {
   const job = histJobs.find(j => j.id === id); if (!job) return;
   histJobs = await histChange(jobs => jobs.filter(j => j.id !== id), `기록 삭제: ${job.title}`);
+  statsRemove(id).then(() => { if (stMap && !$('stBody').classList.contains('hidden')) statsShow(); });
   for (const f of job.files || []) { try { await hApi('DELETE', f.path, { message: `기록 삭제: ${f.name}`, sha: f.sha, branch: 'main' }); } catch (e) {} }
 }
 const histWhen = t => { const d = new Date(t); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -851,6 +893,168 @@ $('histHead').onclick = histToggle;
 $('histHead').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); histToggle(); } };
 $('histReload').onclick = histLoad;
 $('hTokSet').onclick = () => { const t = $('hTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} $('hTok').value = ''; histLoad(); };
+// ---- 발주 통계 (사용자 12/22): 작업 기록의 발주서에서 장수를 모음. 날짜 = 발주등록일 (없으면 만든 날)
+// 저장: 기록 저장소 stats/<만든 달 YYYYMM>.json = { jobs: { <작업 id>: [[발주번호, 바코드, 등록일, 센터, 원단, 옷, 사이즈, 색상, 장수], …] } }
+// 같은 발주번호+바코드가 여러 작업에 있으면 가장 늦게 만든 작업 것만 셈. 작업 기록에서 지운 작업은 빠짐
+let stMap = null, stBusy = false;
+const ST_SEQ = ['블랙','아이보리','화이트','네이비','모카','피치핑크','코발트블루','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','핑크','퍼플'];  // build.py COLOR_SEQ와 같은 순서
+const ST_SIZE = ['XS','S','M','L','XL','2XL','3XL','4XL','5XL'];
+const ST_RAMP = ['#cce3fd','#9dc8f7','#6aabf1','#338ced','#2370cd','#1757ac','#0e3d7e'];   // 파랑 한 색 (연함 -> 진함)
+const stFile = id => `stats/${id.slice(0, 6)}.json`;
+function statsOf(path) {            // 만든 발주서 xlsx -> 통계 줄 (tool/stats.py)
+  py.globals.set('SPATH', path);
+  return JSON.parse(py.runPython(`
+import json, warnings, stats
+with warnings.catch_warnings():
+    warnings.simplefilter('ignore')
+    _r = json.dumps(stats.summarize(SPATH), ensure_ascii=False)
+_r
+`));
+}
+async function stGet(path) {
+  const cur = await hApi('GET', path); if (!cur) return { sha: null, data: { jobs: {} } };
+  let txt = cur.content ? b64dec(cur.content) : await (await hApi('GET', path, null, true)).text();   // 1MB 넘으면 내용이 안 와서 따로 받음
+  return { sha: cur.sha, data: JSON.parse(txt) };
+}
+async function stChange(path, change, message) {
+  for (let k = 0; ; k++) {
+    const cur = await stGet(path); change(cur.data.jobs);
+    try { await hApi('PUT', path, { message, content: b64enc(JSON.stringify(cur.data) + '\n'), branch: 'main', ...(cur.sha ? { sha: cur.sha } : {}) }); return cur.data.jobs; }
+    catch (e) { if (!e.conflict || k >= 3) throw e; await wait(400 + Math.random() * 800); }
+  }
+}
+async function statsSave(byId, message) {          // { id: rows } -> 달 파일마다 한 번씩 저장
+  const g = {}; for (const id in byId) (g[stFile(id)] = g[stFile(id)] || {})[id] = byId[id];
+  for (const f in g) { await stChange(f, jobs => Object.assign(jobs, g[f]), message); if (stMap) Object.assign(stMap, g[f]); }
+}
+async function statsRemove(id) { try { await stChange(stFile(id), jobs => { delete jobs[id]; }, '통계 삭제'); if (stMap) delete stMap[id]; } catch (e) {} }
+async function statsLoad() {
+  const dir = await hApi('GET', 'stats'); stMap = {};
+  for (const f of Array.isArray(dir) ? dir : []) if (f.name.endsWith('.json')) Object.assign(stMap, (await stGet('stats/' + f.name)).data.jobs || {});
+}
+async function statsBackfill(msg) {   // 통계를 만들기 전에 저장된 작업: 발주서 파일을 받아 한 번만 계산해 저장
+  const miss = histJobs.filter(j => !stMap[j.id] && (j.files || []).some(f => !f.bc));
+  if (!miss.length) return 0;
+  if (!py) { msg(`이전 작업 ${miss.length}건은 사이트 준비가 끝난 뒤 [새로 계산]을 누르면 통계에 들어갑니다.`); return 0; }
+  const add = {}; let n = 0;
+  py.FS.mkdirTree('/st');
+  for (const j of miss) {
+    msg(`이전 작업을 통계에 넣는 중… ${++n} / ${miss.length}`);
+    try {
+      const f = j.files.find(x => !x.bc), blob = await hApi('GET', f.path, null, true); if (!blob) continue;
+      py.FS.writeFile('/st/x.xlsx', new Uint8Array(await blob.arrayBuffer()));
+      add[j.id] = statsOf('/st/x.xlsx');
+    } catch (e) { console.warn('통계 계산 실패', j.id, e); }
+  }
+  if (Object.keys(add).length) await statsSave(add, `통계: 이전 작업 ${Object.keys(add).length}건`);
+  return Object.keys(add).length;
+}
+function statsRows() {               // 지금 작업 기록에 있는 작업만, 발주번호+바코드 중복은 늦게 만든 작업 것
+  const by = new Map();
+  for (const j of histJobs.slice().sort((a, b) => a.time - b.time)) {
+    const rows = stMap && stMap[j.id]; if (!rows) continue;
+    const d = new Date(j.time), jd = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+    for (const r of rows) by.set(r[0] + '|' + r[1], { po: r[0], date: r[2] || jd, ctr: r[3], fab: r[4], gar: r[5], size: r[6], color: r[7], q: r[8] });
+  }
+  return [...by.values()];
+}
+const stD = s => new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8));
+const stYmd = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+const stMon = d => { const x = new Date(d); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };   // 그 주 월요일
+function stSum(list, key) { const m = new Map(); for (const r of list) m.set(key(r), (m.get(key(r)) || 0) + r.q); return [...m].sort((a, b) => b[1] - a[1]); }
+function stBars(pairs, total, top) {  // 가로 막대 목록
+  const mx = pairs.length ? pairs[0][1] : 1, show = top ? pairs.slice(0, top) : pairs;
+  let h = '<div class="sbars">' + show.map(([k, v]) => `<div class="sbar" title="${esc(k)}: ${v.toLocaleString()}장 (${(v / total * 100).toFixed(1)}%)"><span class="sl">${esc(k)}</span><span class="st"><i style="width:${Math.max(1, v / mx * 100)}%"></i></span><span class="sv">${v.toLocaleString()}장 <small>${v / total < 0.005 ? '1% 미만' : (v / total * 100).toFixed(0) + '%'}</small></span></div>`).join('') + '</div>';
+  if (top && pairs.length > top) h += `<details class="smore"><summary>나머지 ${pairs.length - top}개 보기</summary>${stBars(pairs.slice(top), total)}</details>`;
+  return h;
+}
+function stColumn(series) {           // 월별·주별 세로 막대 (SVG)
+  const W = Math.max(320, $('stChart').clientWidth || 640), H = 220, L = 44, R = 8, T = 14, B = 28;
+  const mx = Math.max(1, ...series.map(s => s.v)), stepY = Math.pow(10, Math.floor(Math.log10(mx))) * (mx / Math.pow(10, Math.floor(Math.log10(mx))) > 5 ? 2 : mx / Math.pow(10, Math.floor(Math.log10(mx))) > 2 ? 1 : 0.5);
+  const top = Math.ceil(mx / stepY) * stepY, y = v => T + (H - T - B) * (1 - v / top), band = (W - L - R) / series.length, bw = Math.min(24, band * 0.62);
+  let g = '';
+  for (let v = 0; v <= top + 1e-9; v += stepY) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#eef0f3"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="sax">${Math.round(v).toLocaleString()}</text>`;
+  const every = Math.ceil(series.length / Math.floor((W - L - R) / 46));
+  series.forEach((s, i) => {
+    const x = L + band * i + (band - bw) / 2, h = y(0) - y(s.v), r = Math.min(4, h, bw / 2);
+    if (s.v > 0) g += `<path d="M${x},${y(0)} V${y(s.v) + r} Q${x},${y(s.v)} ${x + r},${y(s.v)} H${x + bw - r} Q${x + bw},${y(s.v)} ${x + bw},${y(s.v) + r} V${y(0)} Z" fill="#2370cd"/>`;
+    if (i % every === 0) g += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" class="sax">${esc(s.k)}</text>`;
+    g += `<rect x="${L + band * i}" y="${T}" width="${band}" height="${H - T - B}" fill="transparent" data-i="${i}"/>`;
+  });
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#c9ced6"/>`;
+  $('stChart').innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="기간별 발주 장수">${g}</svg><div class="stip hidden" id="stTip"></div>`;
+  const svg = $('stChart').querySelector('svg'), tip = $('stTip');
+  svg.onmousemove = e => { const i = e.target.dataset && e.target.dataset.i; if (i == null) { tip.classList.add('hidden'); return; }
+    const s = series[+i]; tip.innerHTML = `<b>${esc(s.full)}</b><br>${s.v.toLocaleString()}장`; tip.classList.remove('hidden');
+    const bx = $('stChart').getBoundingClientRect(); tip.style.left = Math.min(e.clientX - bx.left + 12, bx.width - 150) + 'px'; tip.style.top = (e.clientY - bx.top - 10) + 'px'; };
+  svg.onmouseleave = () => tip.classList.add('hidden');
+}
+function statsShow() {
+  if (!stMap) return;
+  const rowsAll = statsRows();
+  const per = $('stPer').value, unit = $('stUnit').dataset.v;
+  const today = new Date(); let from = null;
+  if (per === '3' || per === '6') from = new Date(today.getFullYear(), today.getMonth() - (+per - 1), 1);
+  if (per === 'y') from = new Date(today.getFullYear(), 0, 1);
+  const rows = from ? rowsAll.filter(r => r.date >= stYmd(from)) : rowsAll;
+  const total = rows.reduce((s, r) => s + r.q, 0);
+  if (!rows.length) { $('stOut').classList.add('hidden'); $('stMsg').innerHTML = `<p class="note">${rowsAll.length ? '이 기간에는 발주가 없습니다.' : '아직 통계에 넣을 작업이 없습니다. 발주서를 만들면 쌓입니다.'}</p>`; return; }
+  $('stOut').classList.remove('hidden'); $('stMsg').innerHTML = '';
+  const dates = rows.map(r => r.date).sort(), d0 = from && per !== 'all' ? from : stD(dates[0]), d1 = stD(dates[dates.length - 1]);
+  $('stTotal').innerHTML = `<b>${total.toLocaleString()}</b>장 <small>· 발주 ${new Set(rows.map(r => r.po)).size}건 · ${md(stYmd(d0))} ~ ${md(stYmd(d1))} (발주등록일)</small>`;
+  // 기간별: 빈 달·빈 주도 칸을 둠
+  const series = [], sum = new Map();
+  for (const r of rows) { const d = stD(r.date), k = unit === 'm' ? `${d.getFullYear()}${pad(d.getMonth() + 1)}` : stYmd(stMon(d)); sum.set(k, (sum.get(k) || 0) + r.q); }
+  if (unit === 'm') for (let d = new Date(d0.getFullYear(), d0.getMonth(), 1); d <= d1; d.setMonth(d.getMonth() + 1)) { const k = `${d.getFullYear()}${pad(d.getMonth() + 1)}`; series.push({ k: (d.getMonth() === 0 || !series.length ? `${String(d.getFullYear()).slice(2)}.` : '') + `${d.getMonth() + 1}월`, full: `${d.getFullYear()}년 ${d.getMonth() + 1}월`, v: sum.get(k) || 0 }); }
+  else for (let d = stMon(d0); d <= d1; d.setDate(d.getDate() + 7)) { const k = stYmd(d), e = new Date(d); e.setDate(e.getDate() + 6); series.push({ k: `${d.getMonth() + 1}/${d.getDate()}`, full: `${d.getMonth() + 1}/${d.getDate()} ~ ${e.getMonth() + 1}/${e.getDate()} 주`, v: sum.get(k) || 0 }); }
+  stColumn(series);
+  $('stTable').innerHTML = '<table class="stab"><tr><th>기간</th><th>장수</th></tr>' + series.map(s => `<tr><td>${esc(s.full)}</td><td>${s.v.toLocaleString()}</td></tr>`).join('') + '</table>';
+  $('stFab').innerHTML = stBars(stSum(rows, r => r.fab), total);
+  $('stGar').innerHTML = stBars(stSum(rows, r => r.fab + ' ' + r.gar), total, 12);
+  $('stCtr').innerHTML = stBars(stSum(rows, r => r.ctr), total, 12);
+  // 색상·사이즈: 고른 원단+옷
+  const kinds = stSum(rows, r => r.fab + ' ' + r.gar).map(x => x[0]), sel = $('stKind');
+  const keep = kinds.includes(sel.value) ? sel.value : kinds[0];
+  sel.innerHTML = kinds.map(k => `<option${k === keep ? ' selected' : ''}>${esc(k)}</option>`).join('');
+  const sub = rows.filter(r => r.fab + ' ' + r.gar === keep);
+  const ck = c => ST_SEQ.includes(c) ? [0, ST_SEQ.indexOf(c), ''] : [1, 0, c], sk = s => ST_SIZE.includes(s) ? [0, ST_SIZE.indexOf(s), ''] : [1, 0, s];
+  const cmp = f => (a, b) => { const x = f(a), y = f(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2], 'ko', { numeric: true }); };
+  const colors = [...new Set(sub.map(r => r.color))].sort(cmp(ck)), sizes = [...new Set(sub.map(r => r.size))].sort(cmp(sk));
+  const cell = new Map(); for (const r of sub) { const k = r.color + '|' + r.size; cell.set(k, (cell.get(k) || 0) + r.q); }
+  const cmx = Math.max(1, ...cell.values());
+  let t = `<table class="sheat"><tr><th>색상 \\ 사이즈</th>${sizes.map(s => `<th>${esc(s)}</th>`).join('')}<th>합계</th></tr>`;
+  for (const c of colors) {
+    t += `<tr><th>${esc(c)}</th>`;
+    for (const s of sizes) { const v = cell.get(c + '|' + s) || 0, st = Math.min(6, Math.floor(v / cmx * 6.999));
+      t += v ? `<td style="background:${ST_RAMP[st]};color:${st >= 3 ? '#fff' : 'var(--ink)'}" title="${esc(c)} ${esc(s)}: ${v.toLocaleString()}장">${v.toLocaleString()}</td>` : '<td class="z"></td>'; }
+    t += `<td class="tot">${sizes.reduce((a, s) => a + (cell.get(c + '|' + s) || 0), 0).toLocaleString()}</td></tr>`;
+  }
+  t += `<tr><th>합계</th>${sizes.map(s => `<td class="tot">${colors.reduce((a, c) => a + (cell.get(c + '|' + s) || 0), 0).toLocaleString()}</td>`).join('')}<td class="tot"><b>${sub.reduce((a, r) => a + r.q, 0).toLocaleString()}</b></td></tr></table>`;
+  $('stHeat').innerHTML = t;
+}
+async function statsOpen(force) {
+  if (stBusy) return; stBusy = true;
+  const msg = h => $('stMsg').innerHTML = h ? `<p class="note">${h}</p>` : '';
+  try {
+    if (!tok()) { msg('이 PC에는 담당자 열쇠가 없어서 통계를 볼 수 없습니다. (작업 기록에 열쇠를 넣어 주세요)'); return; }
+    if (!histOk) await histLoad();
+    if (!histOk) { msg('작업 기록을 불러오지 못해서 통계를 만들 수 없습니다.'); return; }
+    if (!stMap || force) { msg('통계를 불러오는 중…'); await statsLoad(); }
+    await statsBackfill(msg); msg(''); statsShow();
+  } catch (e) { $('stMsg').innerHTML = `<div class="msg err">통계를 불러오지 못했습니다: ${esc(e.message)}</div>`; }
+  finally { stBusy = false; }
+}
+function statsToggle() {
+  const open = $('stBody').classList.toggle('hidden') === false;
+  $('stArrow').textContent = open ? '▾ 접기' : '▸ 펼치기'; $('stHead').setAttribute('aria-expanded', open);
+  if (open) statsOpen();
+}
+$('stHead').onclick = statsToggle;
+$('stHead').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statsToggle(); } };
+$('stPer').onchange = statsShow; $('stKind').onchange = statsShow;
+$('stUnit').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('stUnit').dataset.v = b.dataset.v; [...$('stUnit').children].forEach(x => x.classList.toggle('on', x === b)); statsShow(); };
+$('stReload').onclick = () => statsOpen(true);
+window.addEventListener('resize', () => { if (stMap && !$('stBody').classList.contains('hidden')) statsShow(); });
 histLoad();
 
 render();
