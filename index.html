@@ -61,6 +61,14 @@
   a.dl .small { font-size:12px; color:var(--sub); overflow-wrap:anywhere; }
   a.dl.bc { border-color:#c7d2fe; background:#eef2ff; } a.dl.bc .big { color:#3730a3; } a.dl.bc .ico { background:#e0e7ff; color:#3730a3; }
   .sum { font-size:14px; margin-top:8px; }
+  .vchk { border-radius:12px; padding:12px 16px; margin:0 0 12px; font-size:14px; }
+  .vchk.ok { background:var(--ok-l); border:1px solid #bbf7d0; }
+  .vchk.err { background:var(--err-l); border:1px solid #fecaca; }
+  .vchk .vt { font-weight:700; font-size:16px; }
+  .vchk.ok .vt { color:var(--ok); } .vchk.err .vt { color:var(--err); }
+  .vchk ul { margin:6px 0 0; padding-left:20px; } .vchk li { margin:2px 0; }
+  .vchk .vbad { color:var(--err); } .vchk small { color:var(--sub); }
+  .vchk details { margin-top:6px; } .vchk summary { cursor:pointer; color:var(--sub); font-size:13px; }
   .bad { color:var(--err); font-weight:700; }
   details { margin-top:12px; }
   pre { white-space:pre-wrap; font-size:12.5px; background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:12px; max-height:360px; overflow:auto; }
@@ -224,7 +232,7 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
@@ -435,6 +443,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
           a.innerHTML = `<div class="ico">${isBc ? '||||' : 'XLSX'}</div><div><div class="big">${isBc ? '바코드' : '발주서'}</div><div class="small">${esc(name)}</div></div>`;
           dls.appendChild(a);
         });
+        const vc = verifyCard(outs); box.appendChild(vc.el);
         box.appendChild(dls);
         const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
         ok = true; nOk++;
@@ -442,7 +451,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         if (!tok()) hm.textContent = '담당자 열쇠가 없는 PC라서 작업 기록에 올리지 않았습니다. (파일은 위에서 받으세요)';
         else {
           hm.textContent = '작업 기록에 올리는 중…';
-          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
+          try { await histAdd({ time: Date.now(), title: label(p), dates: fi.dates || [], qty: fi.qty || 0, src: f.name, chk: vc.chk }, saved); hm.textContent = '✔ 작업 기록에 올렸습니다.'; }
           catch (e) { hm.className = 'bad'; hm.textContent = '작업 기록에 올리지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; }
         }
       }
@@ -734,6 +743,37 @@ async function histChange(change, message) {    // 최신 목록을 받아 바�
     } catch (e) { if (!e.conflict || k >= 3) throw e; await wait(400 + Math.random() * 800); }
   }
 }
+// 발주서 검사 (사용자 12/22): 만든 코드와 따로 쓴 tool/verify.py가 원본과 완성 파일을 칸 단위로 맞춰 봄
+function verifyCard(outs) {
+  const el = document.createElement('div');
+  const res = outs.find(x => !x.includes('_바코드')), bc = outs.find(x => x.includes('_바코드'));
+  let checks;
+  try {
+    py.globals.set('VARGS', py.toPy(['/out/' + res, bc ? '/out/' + bc : null, '/in/src.xlsx']));
+    checks = JSON.parse(py.runPython(`
+import json, warnings, verify
+with warnings.catch_warnings():
+    warnings.simplefilter('ignore')
+    _r = json.dumps(verify.verify(VARGS[0], VARGS[1], [VARGS[2]]), ensure_ascii=False)
+_r
+`));
+  } catch (e) {
+    el.className = 'vchk err';
+    el.innerHTML = `<div class="vt">⚠ 검사를 하지 못했습니다</div><small>파일은 만들어졌지만 자동 검사가 멈췄어요. 직접 확인해 주세요.</small><details><summary>자세히</summary><pre>${esc(e.message)}</pre></details>`;
+    return { el, chk: null };
+  }
+  const n = checks.filter(c => c.ok).length, all = n === checks.length;
+  el.className = 'vchk ' + (all ? 'ok' : 'err');
+  let h = `<div class="vt">${all ? '✅' : '❌'} 검사 ${n}/${checks.length} 통과${all ? '' : ' — 고칠 곳이 있습니다'}</div><ul>`;
+  for (const c of checks) {
+    h += `<li>${c.ok ? '✅' : '❌'} ${esc(c.name)}${c.note ? ` <small>${esc(c.note)}</small>` : ''}`;
+    if (c.bad.length) h += '<ul>' + c.bad.map(b => `<li class="vbad">${esc(b)}</li>`).join('') + (c.more ? `<li class="vbad">… ${c.more}개 더</li>` : '') + '</ul>';
+    if (c.warn && c.warn.length) h += `<details><summary>무게표에 없는 상품 보기</summary><ul>${c.warn.map(w => `<li><small>${esc(w)}</small></li>`).join('')}</ul></details>`;
+    h += '</li>';
+  }
+  el.innerHTML = h + '</ul>';
+  return { el, chk: { ok: all, n, of: checks.length, bad: checks.filter(c => !c.ok).map(c => c.name) } };
+}
 async function histAdd(meta, files) {
   const d = new Date(meta.time), id = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
   const out = [];
@@ -774,7 +814,9 @@ function histShow() {
   for (const r of list) {
     const d = new Date(r.time), m = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
     if (m !== mon) { mon = m; html += `<div class="hmonth">${m} · ${list.filter(x => { const y = new Date(x.time); return y.getFullYear() === d.getFullYear() && y.getMonth() === d.getMonth(); }).length}건</div>`; }
-    html += `<div class="hrow"><div class="t" title="${esc(r.title + ' · ' + sub(r))}"><b>${esc(r.title)}</b> <span>${esc(sub(r))}</span></div>`
+    const ck = r.chk ? (r.chk.ok ? '✅ ' : '❌ ') : '';
+    const ckT = r.chk ? (r.chk.ok ? ` · 검사 ${r.chk.n}/${r.chk.of} 통과` : ` · 검사 실패: ${r.chk.bad.join(', ')}`) : '';
+    html += `<div class="hrow"><div class="t" title="${esc(r.title + ' · ' + sub(r) + ckT)}">${ck}<b>${esc(r.title)}</b> <span>${esc(sub(r))}</span></div>`
       + `<span class="w">${histWhen(r.time).slice(5)}</span>`
       + (r.files || []).map((f, i) => `<a class="hdl${f.bc ? ' bc' : ''}" href="#" title="${esc(f.name)}" data-id="${esc(r.id)}" data-f="${i}">${f.bc ? '바코드' : '발주서'}</a>`).join('')
       + `<button class="del" data-id="${esc(r.id)}">삭제</button></div>`;
