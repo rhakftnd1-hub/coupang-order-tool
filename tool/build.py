@@ -187,20 +187,21 @@ def size_key(s): return (0, SIZE_ORDER.index(s)) if s in SIZE_ORDER else (1, s)
 COLOR_BY_FAB = {
     '3M': ['블랙','아이보리','네이비','모카','피치핑크','코발트블루','레드','그레이','퍼플'],
     '기모M': ['블랙','아이보리','네이비','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','퍼플'],
+    '반팔': ['블랙','화이트','네이비','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','핑크'],   # 재고 파일 반팔티 (사용자 12/22: 쿠팡엔 파스텔블루로 옴)
 }
 COLOR_BY_FAB['3H'], COLOR_BY_FAB['기모H'] = COLOR_BY_FAB['3M'], COLOR_BY_FAB['기모M']
-COLOR_SEQ = ['블랙','아이보리','네이비','모카','피치핑크','코발트블루','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','퍼플']
+COLOR_SEQ = ['블랙','아이보리','화이트','네이비','모카','피치핑크','코발트블루','블루','파스텔블루','카키','다크그레이','레드','그레이','베이지','핑크','퍼플']
 assert all([COLOR_SEQ.index(c) for c in l] == sorted(COLOR_SEQ.index(c) for c in l) for l in COLOR_BY_FAB.values())
 def color_key(c): return (0, COLOR_SEQ.index(c)) if c in COLOR_SEQ else (1, c)
 for r in rows:     # 순서가 정해지지 않은 새 색은 물어보고 정하기 (사용자 12/22)
     if r[6] in COLOR_BY_FAB and r[10] and r[10] not in COLOR_BY_FAB[r[6]]:
         r[11] = (r[11] + ', ' if r[11] else '') + f"색상 순서 미정: '{r[10]}'은 재고 파일 {r[6]} 칼라에 없음"
 def plain_key(v): return (1, v) if v.startswith('(') else (0, v)
-FAB_FIRST = ['3M', '3H', '기모M', '기모H']      # 원단 순서 (사용자 12/22). 나머지는 뒤에 가나다순
+FAB_FIRST = ['반팔', '3M', '3H', '기모M', '기모H']      # 원단 순서 (사용자 12/22). 나머지는 뒤에 가나다순
 def fab_key(f): return (0, FAB_FIRST.index(f)) if f in FAB_FIRST else (1, plain_key(f))
 ORDER = {1: plain_key, 6: fab_key, 7: plain_key, 8: plain_key, 9: size_key, 10: color_key}
 AXIS = [1, 6, 7, 8, 9, 10]          # 공유항목으로 둘 필드(피벗에 쓰는 필드)
-# 발주 안 들어온 색도 '옷' 피벗에 빈칸 줄로 보이게 (사용자 12/22): 3M·3H·기모M·기모H, 센터마다.
+# 발주 안 들어온 색도 '옷' 피벗에 빈칸 줄로 보이게 (사용자 12/22): 반팔·3M·3H·기모M·기모H, 센터마다.
 # 빈 줄(발주수량 없음)은 숨긴 '피벗데이터' 시트에만 넣고 '옷' 피벗만 그 시트를 씀. 원본데이터·나염 피벗은 그대로
 SHOW_COLORS = {f: ['파스텔블루' if c == '블루' else c for c in l if c != '파스텔블루'] for f, l in COLOR_BY_FAB.items()}   # 기모는 쿠팡 이름(파스텔블루)으로 보임
 FILL_ROWS = []
