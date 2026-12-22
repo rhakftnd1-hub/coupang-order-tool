@@ -103,11 +103,21 @@
   .hist-head { display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; user-select:none; font-size:17px; font-weight:700; }
   .hist-head small { font-size:14px; color:var(--sub); font-weight:400; }
   .hist-head .arrow { font-size:14px; color:var(--accent); font-weight:400; }
-  .hjob { border-top:1px solid var(--line); padding:12px 0 6px; }
-  .hjob .top { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-  .hjob .when { font-weight:700; overflow-wrap:anywhere; }
-  .hjob .when small, .hjob .when .note { color:var(--sub); font-weight:400; }
-  .hjob .dls { margin-top:8px; }
+  /* 작업 기록: 한 건 한 줄 (사용자 12/22: 100~200건 쌓여도 보기 좋게), 달마다 묶고 목록은 안에서 스크롤 */
+  .hfind { width:100%; box-sizing:border-box; margin:8px 0 4px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; }
+  .hscroll { max-height:420px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; }
+  .hmonth { position:sticky; top:0; background:#f8fafc; border-bottom:1px solid var(--line); padding:4px 10px; font-size:12px; font-weight:700; color:var(--sub); }
+  .hrow { display:flex; align-items:center; gap:8px; padding:5px 10px; border-bottom:1px solid var(--line); font-size:13px; line-height:1.35; }
+  .hrow:last-child { border-bottom:0; }
+  .hrow:hover { background:#f8fafc; }
+  .hrow .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hrow .t b { font-weight:700; }
+  .hrow .t span { color:var(--sub); }
+  .hrow .w { flex:none; color:var(--sub); font-size:12px; }
+  a.hdl { flex:none; font-size:12px; font-weight:700; text-decoration:none; padding:2px 8px; border-radius:6px; border:1px solid #bbf7d0; background:var(--ok-l); color:var(--ok); }
+  a.hdl.bc { border-color:#c7d2fe; background:#eef2ff; color:#3730a3; }
+  .hrow .del { padding:2px 8px; font-size:12px; }
+  @media (max-width:560px) { .hrow { flex-wrap:wrap; } .hrow .t { flex-basis:100%; white-space:normal; } }
   .hidden { display:none !important; }
   @keyframes in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
   @keyframes out { to { opacity:0; transform:translateX(20px); height:0; padding-top:0; padding-bottom:0; margin-top:0; } }
@@ -161,6 +171,7 @@
       <p class="note" style="margin:8px 0 0">모든 PC에서 만든 발주서·바코드 파일입니다. 비공개 기록 저장소에 보관되고, 담당자 열쇠가 있는 PC에서만 보입니다. <a id="histReload" style="color:var(--accent);cursor:pointer">새로 불러오기</a></p>
       <div id="histKey" class="hidden" style="margin-top:8px"><input type="password" id="hTok" placeholder="github_pat_로 시작하는 열쇠" autocomplete="off" style="width:300px"> <button type="button" class="lnk" id="hTokSet">이 PC에 넣기</button></div>
       <div id="histMsg"></div>
+      <input id="histFind" class="hfind hidden" placeholder="찾기: 날짜(1222)·센터·발주번호 등" autocomplete="off">
       <div id="histList"></div>
     </div>
   </div>
@@ -751,20 +762,31 @@ async function histLoad() {
   } catch (e) { histOk = false; $('histN').textContent = ''; $('histList').innerHTML = ''; histMsg(esc(e.message)); }
 }
 function histShow() {
-  const list = histJobs.slice().sort((a, b) => b.time - a.time);
-  $('histN').textContent = `(${list.length}건)`;
-  if (!list.length) { $('histList').innerHTML = '<p class="note">아직 기록이 없습니다. 발주서를 만들면 여기에 쌓입니다.</p>'; return; }
-  $('histList').innerHTML = list.map(r => {
-    const sub = [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
-    return `<div class="hjob"><div class="top"><div class="when">${esc(r.title)} <small>· 만든 때 ${histWhen(r.time)}</small><div class="note">${esc(sub)}</div></div><button class="del" data-id="${esc(r.id)}">삭제</button></div>
-      <div class="dls">${(r.files || []).map((f, i) => `<a class="dl${f.bc ? ' bc' : ''}" href="#" data-id="${esc(r.id)}" data-f="${i}"><div class="ico">${f.bc ? '||||' : 'XLSX'}</div><div><div class="big">${f.bc ? '바코드' : '발주서'}</div><div class="small">${esc(f.name)}</div></div></a>`).join('')}</div></div>`;
-  }).join('');
+  const all = histJobs.slice().sort((a, b) => b.time - a.time);
+  const q = $('histFind').value.trim().toLowerCase();
+  const sub = r => [r.dates && r.dates.length ? '입고 ' + r.dates.map(md).join(', ') : '', r.qty ? r.qty.toLocaleString() + '장' : '', r.src].filter(Boolean).join(' · ');
+  const list = q ? all.filter(r => [r.title, sub(r), histWhen(r.time), ...(r.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q)) : all;
+  $('histN').textContent = q ? `(${list.length} / ${all.length}건)` : `(${all.length}건)`;
+  $('histFind').classList.toggle('hidden', all.length < 2);
+  if (!all.length) { $('histList').innerHTML = '<p class="note">아직 기록이 없습니다. 발주서를 만들면 여기에 쌓입니다.</p>'; return; }
+  if (!list.length) { $('histList').innerHTML = '<p class="note">찾는 기록이 없습니다.</p>'; return; }
+  let html = '', mon = '';
+  for (const r of list) {
+    const d = new Date(r.time), m = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
+    if (m !== mon) { mon = m; html += `<div class="hmonth">${m} · ${list.filter(x => { const y = new Date(x.time); return y.getFullYear() === d.getFullYear() && y.getMonth() === d.getMonth(); }).length}건</div>`; }
+    html += `<div class="hrow"><div class="t" title="${esc(r.title + ' · ' + sub(r))}"><b>${esc(r.title)}</b> <span>${esc(sub(r))}</span></div>`
+      + `<span class="w">${histWhen(r.time).slice(5)}</span>`
+      + (r.files || []).map((f, i) => `<a class="hdl${f.bc ? ' bc' : ''}" href="#" title="${esc(f.name)}" data-id="${esc(r.id)}" data-f="${i}">${f.bc ? '바코드' : '발주서'}</a>`).join('')
+      + `<button class="del" data-id="${esc(r.id)}">삭제</button></div>`;
+  }
+  $('histList').innerHTML = `<div class="hscroll">${html}</div>`;
 }
+$('histFind').oninput = histShow;
 $('histList').onclick = async e => {
-  const a = e.target.closest('a.dl'), b = e.target.closest('button.del');
+  const a = e.target.closest('a.hdl'), b = e.target.closest('button.del');
   if (a) {
     e.preventDefault(); if (a.dataset.busy) return;
-    const f = histJobs.find(j => j.id === a.dataset.id).files[+a.dataset.f], sm = a.querySelector('.small');
+    const f = histJobs.find(j => j.id === a.dataset.id).files[+a.dataset.f], lab = a.textContent, sm = { set textContent(v) { a.textContent = v === f.name ? lab : v; } };
     a.dataset.busy = 1; sm.textContent = '받는 중…';
     try {
       const blob = await hApi('GET', f.path, null, true); if (!blob) throw new Error('파일이 기록 저장소에 없습니다.');
