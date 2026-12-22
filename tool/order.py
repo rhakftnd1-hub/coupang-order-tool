@@ -135,12 +135,13 @@ STRAGGLER = 0.45    # 트럭: 적재율이 이보다 낮은 짤짤이 박스는 
 STRAGGLER_TO = 0.9
 TRUCK_LIGHT = 0.7    # 트럭은 파레트 수만 지키면 가볍게 (3M 50장 기준 35장)
 
-def eliminate(boxes, cap, limit, count_limit, allow_split, weight, only_below=None, weighted=True):
+def eliminate(boxes, cap, limit, count_limit, allow_split, weight, only_below=None, weighted=True, soft=None):
     """박스 줄이기 (사용자 지시 2026-12-15: 박스 하나 약 2,000원, 줄일 수 있으면 줄임).
     가장 가벼운 박스부터, 그 안의 상품을 다른 박스 빈자리(적재율 limit, 장수 count_limit 이하)로 나눠 넣어
     박스 하나를 통째로 없앨 수 있으면 없앰. 넣을 곳은 같은 상품이 있는 박스 -> 무게가 가벼운 박스(맨투맨·반팔) 순.
-    boxes: [[(row, qty, moved)]] -> 같은 모양. 옮긴 줄은 moved=True (하늘색), 받은 박스 맨 아래에 붙음."""
-    CL = count_limit if count_limit else 10 ** 9
+    boxes: [[(row, qty, moved)]] -> 같은 모양. 옮긴 줄은 moved=True (하늘색), 받은 박스 맨 아래에 붙음.
+    soft: 먼저 박스마다 이 장수까지만 채워 보고, 모자라면 count_limit·기준표까지 (택배 40장 -> 기준표, 사용자 12/22)"""
+    CL0 = count_limit if count_limit else 10 ** 9
     cw = lambda r: 0 if cap(r) >= 100 else (count_weight(r) if weighted else 1)
     ld = lambda b: sum(x[1] / cap(x[0]) for x in b)
     ct = lambda b: sum(x[1] * cw(x[0]) for x in b)
@@ -154,24 +155,26 @@ def eliminate(boxes, cap, limit, count_limit, allow_split, weight, only_below=No
             ok = True
             for r, q, mv in sorted(trial[k], key=lambda x: -x[1]):
                 left = q
-                # 같은 상품 있는 박스 -> 이 상품이 통째로 들어가는 박스 중 가벼운 곳 -> 빈자리 큰 곳 (조각 적게)
-                room_of = lambda j: (limit - ld(trial[j])) * cap(r)
-                tg = sorted(others, key=lambda j: (not any(x[0] is r for x in trial[j]), room_of(j) < left,
-                                                   weight(trial[j]) if room_of(j) >= left else -room_of(j)))
-                for j in tg:
-                    room = int((limit - ld(trial[j])) * cap(r) + 1e-9)
-                    if cw(r): room = min(room, int((CL - ct(trial[j])) / cw(r) + 1e-9))
-                    m = min(left, room)
-                    if m <= 0: continue
-                    if m < left and (not allow_split or m < SPLIT_MIN): continue   # 통째로, 또는 5장 이상 조각만
-                    if m < left and left - m < SPLIT_MIN:                          # 남는 조각도 5장 이상
-                        m = left - SPLIT_MIN
-                        if m < SPLIT_MIN: continue
-                    ex = next((x for x in trial[j] if x[0] is r), None)
-                    if ex: ex[1] += m; ex[2] = True
-                    else: trial[j].append([r, m, True])
-                    left -= m
-                    if left == 0: break
+                for CL in ([min(soft, CL0)] if soft else []) + [CL0]:
+                  if not left: break
+                  # 같은 상품 있는 박스 -> 이 상품이 통째로 들어가는 박스 중 가벼운 곳 -> 빈자리 큰 곳 (조각 적게)
+                  room_of = lambda j: min((limit - ld(trial[j])) * cap(r), (CL - ct(trial[j])) / cw(r) if cw(r) else 10 ** 9) if soft else (limit - ld(trial[j])) * cap(r)
+                  tg = sorted(others, key=lambda j: (not any(x[0] is r for x in trial[j]), room_of(j) < left,
+                                                     weight(trial[j]) if room_of(j) >= left else -room_of(j)))
+                  for j in tg:
+                      room = int((limit - ld(trial[j])) * cap(r) + 1e-9)
+                      if cw(r): room = min(room, int((CL - ct(trial[j])) / cw(r) + 1e-9))
+                      m = min(left, room)
+                      if m <= 0: continue
+                      if m < left and (not allow_split or m < SPLIT_MIN): continue   # 통째로, 또는 5장 이상 조각만
+                      if m < left and left - m < SPLIT_MIN:                          # 남는 조각도 5장 이상
+                          m = left - SPLIT_MIN
+                          if m < SPLIT_MIN: continue
+                      ex = next((x for x in trial[j] if x[0] is r), None)
+                      if ex: ex[1] += m; ex[2] = True
+                      else: trial[j].append([r, m, True])
+                      left -= m
+                      if left == 0: break
                 if left: ok = False; break
             if ok:
                 del trial[k]; boxes = trial; done = True; break
@@ -189,20 +192,21 @@ def plan_center(items, cap_fn, truck_cap_fn, tight_cap_fn=None):
     flag = lambda bs: [[(r, q, False) for r, q in b] for b in bs]
     lines = [(r, r[5], cap_fn(r)) for r in items]
     global _GIMO_M_ONE
+    # 박스 줄이기: 40장까지 먼저 채우고, 모자라면 기준표(무게·부피)까지, 한 상품을 5장 이상 조각으로 나눠도 됨 (사용자 12/22: 박스 비용)
     boxes = pack(lines, BOX_TARGET, 1.0, False)
-    b3 = eliminate(flag(boxes), cap_fn, 1.0, BOX_TARGET, False, W)
+    b3 = eliminate(flag(boxes), cap_fn, 1.0, None, True, W, soft=BOX_TARGET)
     # 기모M을 1장으로 세서(기모H는 그대로 1.5) 박스가 하나라도 줄면 그쪽 (사용자 12/18: 용인1 8박스 -> 7박스, 박스 비용).
     # 10박스 -> 9박스 경계에서도 먼저 시험해서 택배로 갈 수 있게 함
     _GIMO_M_ONE = True
     try:
         bx = pack(lines, BOX_TARGET, 1.0, False)
-        alt = eliminate(flag(bx), cap_fn, 1.0, BOX_TARGET, False, W)
+        alt = eliminate(flag(bx), cap_fn, 1.0, None, True, W, soft=BOX_TARGET)
     finally:
         _GIMO_M_ONE = False
     one = len(alt) < len(b3)
     if one: b3, boxes = alt, bx
     if len(b3) <= MAX_BOX:
-        # 택배는 짤짤이를 40장 넘겨 합치지 않음: 순서대로 끊고 마지막 박스에 짤짤이 (사용자 12/18, 안성5 6박스)
+        # 박스 줄이기 뒤 마지막 박스가 가벼우면 보정 (12/18 '40장 넘겨 합치지 않음'은 12/22에 바뀜: 박스를 줄일 수 있으면 기준표까지)
         _GIMO_M_ONE = one                       # 기모M 1장 기준을 골랐으면 마지막 박스 보정도 같은 기준으로
         try:
             b3, moves = rebalance_last(b3, cap_fn)
