@@ -110,7 +110,7 @@ def verify(result, barcode, origs):
         for r in rows:
             k = (_s(r[0]), _s(r[3]))
             if k in orig and orig[k]['center'] != _s(r[1]): bad.append(f'{t}: {orig[k]["name"]} 센터가 원본({orig[k]["center"]})과 다름')
-        sfx = {re.sub(r'-\d+$', '', p) for p in parts[2:]}
+        sfx = {re.sub(r'(-\d+)+$', '', p) for p in parts[2:]}
         miss = sorted({_s(r[0])[-4:] for r in rows} - sfx) if len(parts) > 2 else []
         if miss: bad.append(f'{t}: 박스 이름에 없는 발주번호 끝자리 {", ".join(miss)}')
     add('박스에 센터·입고일 섞임 없음', bad)
