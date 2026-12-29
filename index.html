@@ -184,7 +184,18 @@
     <button type="button" class="go" id="msGo2" disabled><span>메모장 파일 만들기</span></button>
     <div id="msRes2"></div>
   </div>
-  <p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리됩니다. 주문번호·일련번호·상품 이름은 2번에서 쓰려고 이 브라우저에만 60일 동안 기억합니다. 받는 곳만 비공개 기록 저장소에 저장하고, 만든 파일은 작업 기록에 올리지 않습니다.</p>
+  <div id="msDone" class="card fold hidden"><span>작업이 끝났으면 화면을 비우고 다음 작업을 시작하세요.</span><button type="button" id="msNew" class="newjob">새 작업</button></div>
+  <div class="card">
+    <div class="hist-head" id="msHistHead" role="button" tabindex="0" aria-expanded="false"><span>📁 작업 기록 <small id="msHistN"></small></span><span class="arrow" id="msHistArrow">▸ 펼치기</span></div>
+    <div id="msHistBody" class="hidden">
+      <p class="note" style="margin:8px 0 0">모든 PC에서 만든 우체국 송장 엑셀과 무신사 메모장입니다. 비공개 기록 저장소에 보관되고, 담당자 열쇠가 있는 PC에서만 보입니다. <a id="msHistReload" style="color:var(--accent);cursor:pointer">새로 불러오기</a></p>
+      <div id="msHistMsg"></div>
+      <input id="msHistFind" class="hfind hidden" placeholder="찾기: 날짜(1229)·파일 이름 등" autocomplete="off">
+      <div id="msHistList"></div>
+      <div style="text-align:right;margin-top:10px"><button type="button" class="lnk hidden" id="msHistClear" style="color:var(--err)">🗑 무신사 기록 전체 삭제</button></div>
+    </div>
+  </div>
+  <p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리됩니다. 주문번호·일련번호·상품 이름은 2번에서 쓰려고 이 브라우저에만 60일 동안 기억합니다. 담당자 열쇠가 있는 PC는 받는 곳과 만든 결과 파일을 비공개 기록 저장소에 올립니다.</p>
   </div>
 
   <div id="cp">
@@ -798,15 +809,15 @@ async function hApi(method, path, body, raw) {
   if (!r.ok) throw new Error('GitHub 응답 ' + r.status);
   return raw ? r.blob() : r.json();
 }
-async function histIndex() {
-  const cur = await hApi('GET', HIST_INDEX);
+async function histIndex(ix = HIST_INDEX) {
+  const cur = await hApi('GET', ix);
   return { sha: cur && cur.sha, jobs: cur ? (JSON.parse(b64dec(cur.content)).jobs || []) : [] };
 }
-async function histChange(change, message) {    // 최신 목록을 받아 바꾼 뒤 저장. 동시에 저장됐으면 다시 시도
+async function histChange(change, message, ix = HIST_INDEX) {    // 최신 목록을 받아 바꾼 뒤 저장. 동시에 저장됐으면 다시 시도
   for (let k = 0; ; k++) {
-    const cur = await histIndex(); const jobs = change(cur.jobs);
+    const cur = await histIndex(ix); const jobs = change(cur.jobs);
     try {
-      await hApi('PUT', HIST_INDEX, { message, content: b64enc(JSON.stringify({ jobs }, null, 1) + '\n'), branch: 'main', ...(cur.sha ? { sha: cur.sha } : {}) });
+      await hApi('PUT', ix, { message, content: b64enc(JSON.stringify({ jobs }, null, 1) + '\n'), branch: 'main', ...(cur.sha ? { sha: cur.sha } : {}) });
       return jobs;
     } catch (e) { if (!e.conflict || k >= 3) throw e; await wait(400 + Math.random() * 800); }
   }
@@ -842,7 +853,7 @@ _r
   el.innerHTML = h + '</ul>';
   return { el, chk: { ok: all, n, of: checks.length, bad: checks.filter(c => !c.ok).map(c => c.name) } };
 }
-async function histAdd(meta, files) {
+async function histPut(meta, files, ix) {      // 파일을 올리고 목록에 더함 -> 새 목록
   const d = new Date(meta.time), id = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
   const out = [];
   for (const f of files) {
@@ -850,25 +861,26 @@ async function histAdd(meta, files) {
     const r = await hApi('PUT', path, { message: `기록: ${meta.title} ${f.name}`, content: bin64(new Uint8Array(await f.blob.arrayBuffer())), branch: 'main' });
     out.push({ name: f.name, bc: f.bc, path, sha: r.content.sha });
   }
-  histJobs = await histChange(jobs => [{ id, ...meta, files: out }, ...jobs.filter(j => j.id !== id)], `기록 추가: ${meta.title}`);
-  histShow();
+  return histChange(jobs => [{ id, ...meta, files: out }, ...jobs.filter(j => j.id !== id)], `기록 추가: ${meta.title}`, ix);
 }
-async function histDelete(id) {
-  const job = histJobs.find(j => j.id === id); if (!job) return;
-  histJobs = await histChange(jobs => jobs.filter(j => j.id !== id), `기록 삭제: ${job.title}`);
+async function histAdd(meta, files) { histJobs = await histPut(meta, files); histShow(); }
+async function histDelete(id) { const job = histJobs.find(j => j.id === id); if (job) histJobs = await histDrop(job); }
+async function histDrop(job, ix) {             // 목록에서 빼고 파일도 지움 -> 새 목록
+  const left = await histChange(jobs => jobs.filter(j => j.id !== job.id), `기록 삭제: ${job.title}`, ix);
   for (const f of job.files || []) { try { await hApi('DELETE', f.path, { message: `기록 삭제: ${f.name}`, sha: f.sha, branch: 'main' }); } catch (e) {} }
+  return left;
 }
 // 기록 전체 삭제 (사용자 12/22): 지금 보이는 기록을 목록에서 먼저 빼고 파일을 하나씩 지움.
 // 그사이 다른 PC가 새로 올린 기록은 남김. 정답(golden/)은 건드리지 않음
-async function histDeleteAll(progress) {
-  const jobs = histJobs.slice(), ids = new Set(jobs.map(j => j.id));
-  histJobs = await histChange(cur => cur.filter(j => !ids.has(j.id)), `기록 전체 삭제: ${jobs.length}건`);
+async function histDeleteAll(progress, jobs = histJobs.slice(), ix) {
+  const ids = new Set(jobs.map(j => j.id)), left = await histChange(cur => cur.filter(j => !ids.has(j.id)), `기록 전체 삭제: ${jobs.length}건`, ix);
+  if (!ix) histJobs = left;
   const files = jobs.flatMap(j => j.files || []); let bad = 0;
   for (let i = 0; i < files.length; i++) {
     progress(i + 1, files.length);
     try { await hApi('DELETE', files[i].path, { message: `기록 전체 삭제: ${files[i].name}`, sha: files[i].sha, branch: 'main' }); } catch (e) { bad++; }
   }
-  return { n: jobs.length, bad };
+  return { n: jobs.length, bad, left };
 }
 $('histClear').onclick = async () => {
   if (!histJobs.length) return;
@@ -916,19 +928,19 @@ function histShow() {
   $('histList').innerHTML = `<div class="hscroll">${html}</div>`;
 }
 $('histFind').oninput = histShow;
+async function histDl(a, f, msg) {             // 기록의 파일 하나 받기
+  if (a.dataset.busy) return;
+  const lab = a.textContent; a.dataset.busy = 1; a.textContent = '받는 중…';
+  try {
+    const blob = await hApi('GET', f.path, null, true); if (!blob) throw new Error('파일이 기록 저장소에 없습니다.');
+    const t = document.createElement('a'); t.href = URL.createObjectURL(blob); t.download = f.name; document.body.appendChild(t); t.click(); t.remove();
+    setTimeout(() => URL.revokeObjectURL(t.href), 60000);
+  } catch (err) { msg('받지 못했습니다: ' + esc(err.message)); }
+  a.textContent = lab; delete a.dataset.busy;
+}
 $('histList').onclick = async e => {
   const a = e.target.closest('a.hdl'), b = e.target.closest('button.del');
-  if (a) {
-    e.preventDefault(); if (a.dataset.busy) return;
-    const f = histJobs.find(j => j.id === a.dataset.id).files[+a.dataset.f], lab = a.textContent, sm = { set textContent(v) { a.textContent = v === f.name ? lab : v; } };
-    a.dataset.busy = 1; sm.textContent = '받는 중…';
-    try {
-      const blob = await hApi('GET', f.path, null, true); if (!blob) throw new Error('파일이 기록 저장소에 없습니다.');
-      const t = document.createElement('a'); t.href = URL.createObjectURL(blob); t.download = f.name; document.body.appendChild(t); t.click(); t.remove();
-      setTimeout(() => URL.revokeObjectURL(t.href), 60000); sm.textContent = f.name;
-    } catch (err) { sm.textContent = f.name; histMsg('받지 못했습니다: ' + esc(err.message)); }
-    delete a.dataset.busy; return;
-  }
+  if (a) { e.preventDefault(); histDl(a, histJobs.find(j => j.id === a.dataset.id).files[+a.dataset.f], histMsg); return; }
   if (!b) return;
   if (!confirm('이 작업 기록을 지울까요? 모든 PC의 작업 기록에서 지워집니다. (이미 내 컴퓨터에 받은 파일은 지워지지 않습니다)')) return;
   b.disabled = true; b.textContent = '지우는 중…';
@@ -947,7 +959,7 @@ histLoad();
 
 // ================= 무신사 송장 (대표 요청 12/29) =================
 // 계산은 tool/musinsa.py가 함. 받는 곳은 공개 저장소에 적지 않고 비공개 저장소의 musinsa.json에 둠 (대표 결정 12/29)
-const MS_PATH = 'musinsa.json';
+const MS_PATH = 'musinsa.json', MS_INDEX = 'musinsa-index.json';     // 기록 목록은 쿠팡(index.json)과 따로 둠: 한쪽 전체 삭제가 다른 쪽을 지우지 않게
 let msWait = [], msDest = null, msOrders = null, msTrack = null, msTokSeen = null;
 const msMsg = (id, h, cls) => $(id).innerHTML = h ? `<div class="msg ${cls || 'err'}">${h}</div>` : '';
 const msList = a => a.slice(0, 30).map(esc).join('<br>') + (a.length > 30 ? `<br>… ${a.length - 30}개 더` : '');
@@ -992,10 +1004,88 @@ function msReady() {
   $('msGo1').disabled = !py || !msDest || !msOrders || msOrders.errors.length > 0;
   $('msGo1').firstElementChild.textContent = msDest ? '우체국 송장 파일 만들기' : '받는 곳을 먼저 넣어 주세요 (맨 위)';
   $('msGo2').disabled = !py || !msTrack;
+  $('msDone').classList.toggle('hidden', !msOrders && !msTrack);
 }
+
+// ---- 새 작업: 화면만 비움. 받는 곳·기억한 일련번호·작업 기록은 그대로 ----
+$('msNew').onclick = () => {
+  msClear('1'); msClear('2');
+  for (const id of ['msRes1', 'msRes2', 'msDestMsg']) $(id).innerHTML = '';
+  $('msPairs').value = ''; $('msPaste').open = false;
+  if (msTokSeen && !msDest) msLoadDest();
+  msReady(); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+// ---- 작업 기록 (대표 요청 12/29: 쿠팡과 같게) ----
+let msJobs = [], msHistOk = false, msSaving = Promise.resolve();
+const msHMsg = (h, cls) => msMsg('msHistMsg', h, cls);
+async function msHistLoad() {
+  msHistOk = false; msJobs = []; $('msHistList').innerHTML = ''; $('msHistN').textContent = ''; msHMsg('');
+  $('msHistClear').classList.add('hidden'); $('msHistFind').classList.add('hidden');
+  if (!tok()) { msHMsg('이 PC에는 담당자 열쇠가 없어서 작업 기록을 볼 수 없습니다. 맨 위 칸에 열쇠를 넣어 주세요.', 'warn'); return; }
+  $('msHistN').textContent = '(불러오는 중…)';
+  try {
+    if (!(await hApi('GET', null))) throw new Error('기록 저장소를 열 수 없습니다. 열쇠에 coupang-order-history 저장소 권한이 있는지 확인해 주세요.');
+    msJobs = (await histIndex(MS_INDEX)).jobs; msHistOk = true; msHistShow();
+  } catch (e) { $('msHistN').textContent = ''; msHMsg(esc(e.message)); }
+}
+function msHistShow() {
+  const all = msJobs.slice().sort((a, b) => b.time - a.time), q = $('msHistFind').value.trim().toLowerCase();
+  const list = q ? all.filter(r => [r.title, r.src, histWhen(r.time), ...r.files.map(f => f.name)].join(' ').toLowerCase().includes(q)) : all;
+  $('msHistN').textContent = q ? `(${list.length} / ${all.length}건)` : `(${all.length}건)`;
+  $('msHistClear').classList.toggle('hidden', !all.length); $('msHistFind').classList.toggle('hidden', all.length < 2);
+  if (!list.length) { $('msHistList').innerHTML = `<p class="note">${all.length ? '찾는 기록이 없습니다.' : '아직 기록이 없습니다. 송장 파일이나 메모장을 만들면 여기에 쌓입니다.'}</p>`; return; }
+  const mon = r => { const d = new Date(r.time); return `${d.getFullYear()}년 ${d.getMonth() + 1}월`; };
+  let html = '', last = '';
+  for (const r of list) {
+    if (mon(r) !== last) { last = mon(r); html += `<div class="hmonth">${last} · ${list.filter(x => mon(x) === last).length}건</div>`; }
+    html += `<div class="hrow"><div class="t" title="${esc(r.title + ' · ' + r.src)}"><b>${esc(r.title)}</b> <span>${esc(r.src)}</span></div><span class="w">${histWhen(r.time).slice(5)}</span>`
+      + r.files.map((f, i) => `<a class="hdl${f.bc ? ' bc' : ''}" href="#" title="${esc(f.name)}" data-id="${esc(r.id)}" data-f="${i}">${f.bc ? '메모장' : '송장 엑셀'}</a>`).join('')
+      + `<button class="del" data-id="${esc(r.id)}">삭제</button></div>`;
+  }
+  $('msHistList').innerHTML = `<div class="hscroll">${html}</div>`;
+}
+// 만든 파일을 기록에 올림. 같은 내용을 다시 만들면 (메모장은 파일을 올릴 때마다 자동으로 만듦) 한 번만 남김
+function msSave(box, title, src, name, blob, bc, body) {
+  const p = document.createElement('p'); p.className = 'note'; $(box).appendChild(p);
+  if (!tok()) { p.textContent = '담당자 열쇠가 없는 PC라서 작업 기록에 올리지 않았습니다. (파일은 위에서 받으세요)'; return; }
+  p.textContent = '작업 기록에 올리는 중…';
+  let h = 5381; for (const c of name + JSON.stringify(body)) h = (h * 33 ^ c.codePointAt(0)) >>> 0;
+  const key = h.toString(36) + '-' + body.length;
+  msSaving = msSaving.then(async () => {
+    try {
+      const cur = (await histIndex(MS_INDEX)).jobs;
+      if (cur.some(j => j.key === key)) { msJobs = cur; p.textContent = '✔ 같은 파일이 이미 작업 기록에 있습니다.'; }
+      else { msJobs = await histPut({ time: Date.now(), title, src, key }, [{ name, bc, blob }], MS_INDEX); p.textContent = '✔ 작업 기록에 올렸습니다.'; }
+      msHistOk = true; msHMsg(''); msHistShow();
+    } catch (e) { p.className = 'bad'; p.textContent = '작업 기록에 올리지 못했습니다 (파일은 위에서 받을 수 있어요): ' + e.message; }
+  });
+}
+$('msHistFind').oninput = msHistShow;
+$('msHistReload').onclick = msHistLoad;
+$('msHistHead').onclick = () => { const open = $('msHistBody').classList.toggle('hidden') === false; $('msHistArrow').textContent = open ? '▾ 접기' : '▸ 펼치기'; $('msHistHead').setAttribute('aria-expanded', open); };
+$('msHistHead').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('msHistHead').onclick(); } };
+$('msHistList').onclick = async e => {
+  const a = e.target.closest('a.hdl'), b = e.target.closest('button.del'), job = (a || b) && msJobs.find(j => j.id === (a || b).dataset.id);
+  if (a) { e.preventDefault(); histDl(a, job.files[+a.dataset.f], msHMsg); return; }
+  if (!b || !confirm('이 작업 기록을 지울까요? 모든 PC의 작업 기록에서 지워집니다. (이미 내 컴퓨터에 받은 파일은 지워지지 않습니다)')) return;
+  b.disabled = true; b.textContent = '지우는 중…';
+  try { msJobs = await histDrop(job, MS_INDEX); msHMsg(''); } catch (err) { msHMsg('지우지 못했습니다: ' + esc(err.message)); }
+  msHistShow();
+};
+$('msHistClear').onclick = async () => {
+  if (!msJobs.length || !confirm(`무신사 작업 기록 ${msJobs.length}건을 전부 지울까요? 모든 PC에서 지워지고 되돌릴 수 없습니다. (쿠팡 기록과 이미 받은 파일은 지워지지 않습니다)`)) return;
+  const b = $('msHistClear'), lab = b.textContent; b.disabled = true;
+  try {
+    const r = await histDeleteAll((i, n) => b.textContent = `지우는 중… ${i}/${n}`, msJobs.slice(), MS_INDEX); msJobs = r.left;
+    msHMsg(`작업 기록 ${r.n}건을 지웠습니다.` + (r.bad ? ` (파일 ${r.bad}개는 저장소에서 못 지웠지만 목록에서는 빠졌습니다)` : ''), 'ok');
+  } catch (err) { msHMsg('지우지 못했습니다: ' + esc(err.message)); }
+  b.disabled = false; b.textContent = lab; msHistShow();
+};
 
 // ---- 받는 곳 ----
 async function msLoadDest() {
+  if (msTokSeen !== tok()) msHistLoad();
   msTokSeen = tok(); msDest = null; msMsg('msDestMsg', '');
   $('msKey').classList.toggle('hidden', !!tok()); $('msDestChg').classList.add('hidden');
   if (!tok()) { $('msDest').textContent = '담당자 열쇠가 필요합니다'; msMsg('msDestMsg', '받는 곳은 비공개 저장소에 있어서 담당자 열쇠가 있는 PC에서만 1번을 쓸 수 있습니다. 2번은 열쇠 없이도 됩니다.', 'warn'); msReady(); return; }
@@ -1114,7 +1204,9 @@ $('msGo1').onclick = () => {
     const n = msCall('return _ms.make_post(_a["rows"], _a["dest"], "/ms/out.xlsx")', { rows: msOrders.rows, dest: msDest });
     msRemember(msOrders);      // 고친 이름까지 기억
     msMsg('msRes1', `✅ ${n}줄을 만들었고, 주문번호·이름·수량이 주문내역과 같은지 확인했습니다.`, 'ok');
-    $('msRes1').appendChild(msLink(`${msDay()}_무신사_우체국송장.xlsx`, new Blob([py.FS.readFile('/ms/out.xlsx')], { type: 'application/octet-stream' }), '우체국 송장 파일'));
+    const name = `${msDay()}_무신사_우체국송장.xlsx`, blob = new Blob([py.FS.readFile('/ms/out.xlsx')], { type: 'application/octet-stream' });
+    $('msRes1').appendChild(msLink(name, blob, '우체국 송장 파일'));
+    msSave('msRes1', `우체국 송장 ${n}줄`, msOrders.file, name, blob, false, [msDest, ...msOrders.rows.map(r => [r.no, r.name, r.qty])]);
   } catch (e) { msMsg('msRes1', '만들지 못했습니다: ' + esc(e.message)); }
 };
 
@@ -1133,7 +1225,9 @@ m = _ms.match(_a['track'], pairs)
 return {**m, 'errors': _a['errs'] + e + m['errors'], 'text': _ms.upload_text(m['lines'])}`, { text, mem, track: msTrack.rows, errs: msTrack.errors });
     if (r.errors.length || !r.lines.length) { msMsg('msRes2', '만들지 않았습니다. 아래를 고친 뒤 다시 눌러 주세요.<br>' + (r.errors.length ? msList(r.errors) : '맞는 주문번호가 하나도 없습니다.')); return; }
     msMsg('msRes2', r.skipped.length ? `⚠ ${r.lines.length}줄을 만들었고, 짝이 안 맞는 주문 ${r.skipped.length}건은 <b>뺐습니다</b>.<br>${msList(r.skipped)}` : `✅ ${r.lines.length}줄이 모두 짝이 맞았습니다.`, r.skipped.length ? 'warn' : 'ok');
-    $('msRes2').appendChild(msLink(`${msDay()}_무신사_송장등록.txt`, new Blob([r.text], { type: 'text/plain' }), '무신사 등록용 메모장', true));
+    const name = `${msDay()}_무신사_송장등록.txt`, blob = new Blob([r.text], { type: 'text/plain' });
+    $('msRes2').appendChild(msLink(name, blob, '무신사 등록용 메모장', true));
+    msSave('msRes2', `무신사 메모장 ${r.lines.length}줄`, msTrack.file, name, blob, true, r.text);
     const sh = r.lines.filter(x => x.shared), mu = r.lines.filter(x => x.multi);
     if (r.warns.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg warn">확인해 주세요 (파일에는 넣었습니다).<br>${msList(r.warns)}</div>`);
     if (sh.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg ok">합포장 ${new Set(sh.map(x => x.no)).size}건(${sh.length}줄)은 일련번호마다 같은 송장번호를 적었습니다.</div>`);
