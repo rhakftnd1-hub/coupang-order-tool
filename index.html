@@ -334,7 +334,7 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py', 'musinsa.py', 'jeans.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py', 'musinsa.py', 'jeans.py', 'boxlist.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
@@ -562,6 +562,7 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         });
         const vc = verifyCard(outs); box.appendChild(vc.el);
         box.appendChild(dls);
+        await boxLists(outs, dls, box, saved, uniq, made);
         const sh = summary(log); if (sh) { const sm = document.createElement('div'); sm.className = 'sum'; sm.innerHTML = sh; box.appendChild(sm); }
         ok = true; nOk++;
         const hm = document.createElement('p'); hm.className = 'note'; box.appendChild(hm);
@@ -593,6 +594,54 @@ with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
+
+// 박스 적재리스트 (대표 요청 12/29): 트럭(파레트)으로 나가는 센터만, 센터당 .pptx 1개. 계산은 tool/boxlist.py
+// 틀(업체명·쿠팡 양식)은 비공개 저장소 box/template.pptx 에 둠 — 담당자 열쇠가 있어야 만듦
+let boxTpl = null;
+async function boxLists(outs, dls, box, saved, uniq, made) {
+  const res = outs.find(x => !x.includes('_바코드'));
+  let groups;
+  try {
+    py.globals.set('BRES', '/out/' + res);
+    groups = JSON.parse(py.runPython(`
+import json, warnings, boxlist
+with warnings.catch_warnings():
+    warnings.simplefilter('ignore')
+    _g = json.dumps([g['center'] for g in boxlist.read_result(BRES)], ensure_ascii=False)
+_g
+`));
+  } catch (e) { box.insertAdjacentHTML('beforeend', `<p class="bad">박스 적재리스트를 만들지 못했습니다: ${esc(e.message)}</p>`); return; }
+  if (!groups.length) return;                 // 트럭 센터 없음
+  const note = document.createElement('p'); note.className = 'note'; box.appendChild(note);
+  if (!tok()) { note.className = 'bad'; note.textContent = `트럭 센터(${groups.join(', ')})가 있지만 담당자 열쇠가 없는 PC라서 박스 적재리스트를 만들지 못했습니다.`; return; }
+  try {
+    if (!boxTpl) {
+      const b = await hApi('GET', 'box/template.pptx', null, true);
+      if (!b) throw new Error('비공개 저장소에 box/template.pptx 가 없습니다.');
+      boxTpl = new Uint8Array(await b.arrayBuffer());
+    }
+    py.FS.writeFile('/in/boxtpl.pptx', boxTpl);
+    const list = JSON.parse(py.runPython(`
+import json, os, warnings, boxlist
+os.makedirs('/boxout', exist_ok=True)
+for _x in os.listdir('/boxout'): os.unlink('/boxout/' + _x)
+with warnings.catch_warnings():
+    warnings.simplefilter('ignore')
+    _r = boxlist.make_all(BRES, open('/in/boxtpl.pptx', 'rb').read())
+for _fn, _d, _i in _r: open('/boxout/' + _fn, 'wb').write(_d)
+json.dumps([[_fn, _i] for _fn, _d, _i in _r], ensure_ascii=False)
+`));
+    for (const [fn, info] of list) {
+      const name = uniq(fn); made.push(name);
+      const blob = new Blob([py.FS.readFile('/boxout/' + fn)], {type: 'application/octet-stream'}); saved.push({ name, bc: false, blob });
+      const a = document.createElement('a'); a.className = 'dl';
+      a.href = URL.createObjectURL(blob); a.download = name;
+      a.innerHTML = `<div class="ico">PPT</div><div><div class="big">박스 적재리스트 · ${esc(info.center)}</div><div class="small">${esc(name)} · ${info.boxes}박스 ${info.qty.toLocaleString()}장</div></div>`;
+      dls.appendChild(a);
+    }
+    note.remove();
+  } catch (e) { note.className = 'bad'; note.textContent = '박스 적재리스트를 만들지 못했습니다: ' + e.message; }
+}
 
 function summary(log) {
   // 정상일 땐 아무것도 안 보임. 문제가 있을 때만 경고를 보여 줌.
@@ -960,7 +1009,7 @@ function histShow() {
     const ckT = (r.chk ? (r.chk.ok ? ` · 검사 ${r.chk.n}/${r.chk.of} 통과` : ` · 검사 실패: ${r.chk.bad.join(', ')}`) : '') + (r.ver ? ` · 규칙 버전 ${r.ver}` : '');
     html += `<div class="hrow"><div class="t" title="${esc(r.title + ' · ' + sub(r) + ckT)}">${ck}<b>${esc(r.title)}</b> <span>${esc(sub(r))}</span></div>`
       + `<span class="w">${histWhen(r.time).slice(5)}</span>`
-      + (r.files || []).map((f, i) => `<a class="hdl${f.bc ? ' bc' : ''}" href="#" title="${esc(f.name)}" data-id="${esc(r.id)}" data-f="${i}">${f.bc ? '바코드' : '발주서'}</a>`).join('')
+      + (r.files || []).map((f, i) => `<a class="hdl${f.bc ? ' bc' : ''}" href="#" title="${esc(f.name)}" data-id="${esc(r.id)}" data-f="${i}">${f.bc ? '바코드' : f.name.endsWith('.pptx') ? '적재리스트' : '발주서'}</a>`).join('')
       + `<button class="del" data-id="${esc(r.id)}">삭제</button></div>`;
   }
   $('histList').innerHTML = `<div class="hscroll">${html}</div>`;
