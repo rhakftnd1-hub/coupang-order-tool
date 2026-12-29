@@ -569,6 +569,7 @@ for col, w in zip('ABCDEFGHI', [30, 11, 16, 10, 12, 11, 40, 14, 16]): ws_c.colum
 ws_c.freeze_panes = 'A4'
 
 rr = 1
+po_ends = []
 for title, box in blocks:
     if True:
         top = rr
@@ -604,8 +605,13 @@ for title, box in blocks:
             for x in range(1, 7):
                 ws_po.cell(y, x).border = Border(left=PB if x == 1 else thin_k, right=PB if x == 6 else thin_k,
                                                  top=PB if y == top else thin_k, bottom=PB if y == bottom else thin_k)
+        po_ends.append(bottom)
 for col, w in zip('ABCDEFG', [13.2, 10.5, 11.9, 18.9, 32.2, 9.2, 10.5]):
     ws_po.column_dimensions[col].width = w
+# 인쇄: 박스 블록마다 한 페이지, A4 세로 76% (대표 샘플 12/29, 상품목록 시트만)
+from openpyxl.worksheet.pagebreak import Break
+for y in po_ends[:-1]: ws_po.row_breaks.append(Break(id=y))
+ws_po.page_setup.paperSize = 9; ws_po.page_setup.orientation = 'portrait'; ws_po.page_setup.scale = 76
 
 # ---------- 바코드 시트: 발주서와 같은 블록, 바코드 프로그램 업로드용 ----------
 BF = lambda **k: Font(name='나눔고딕', size=8, **k)
