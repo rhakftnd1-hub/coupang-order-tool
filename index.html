@@ -127,6 +127,21 @@
   a.hdl.bc { border-color:#c7d2fe; background:#eef2ff; color:#3730a3; }
   .hrow .del { padding:2px 8px; font-size:12px; }
   @media (max-width:560px) { .hrow { flex-wrap:wrap; } .hrow .t { flex-basis:100%; white-space:normal; } }
+  /* 무신사 송장 (대표 요청 12/29) */
+  .tabs { display:flex; gap:6px; margin:0 0 16px; }
+  .tabs button { flex:1; padding:11px 10px; font-size:16px; font-weight:700; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--sub); cursor:pointer; font-family:inherit; }
+  .tabs button[aria-selected=true] { background:var(--accent-l); border-color:var(--accent); color:var(--accent); }
+  .mscroll { max-height:360px; overflow:auto; border:1px solid var(--line); border-radius:10px; margin-top:10px; }
+  .mtb { width:100%; border-collapse:collapse; font-size:13px; }
+  .mtb th { position:sticky; top:0; background:#f8fafc; text-align:left; font-size:12px; color:var(--sub); padding:6px 8px; z-index:1; }
+  .mtb td { border-top:1px solid var(--line); padding:5px 8px; vertical-align:top; overflow-wrap:anywhere; }
+  .mtb th, .mtb td.n { white-space:nowrap; overflow-wrap:normal; }
+  .mtb tr.chk td { background:var(--warn-l); }
+  .mtb input[type=text] { width:100%; min-width:220px; font-size:13px; padding:4px 6px; }
+  .mtb small { color:var(--sub); }
+  #msPairs { width:100%; height:130px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; font:13px/1.5 Consolas,monospace; }
+  #ms .go { margin-top:12px; }
+  #ms a.dl { margin-top:10px; }
   .hidden { display:none !important; }
   @keyframes in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
   @keyframes out { to { opacity:0; transform:translateX(20px); height:0; padding-top:0; padding-bottom:0; margin-top:0; } }
@@ -137,6 +152,40 @@
 </head>
 <body>
 <main>
+  <div class="tabs" role="tablist"><button type="button" role="tab" id="tabCp" aria-selected="true">📦 쿠팡 발주서</button><button type="button" role="tab" id="tabMs" aria-selected="false">🚚 무신사 송장</button></div>
+
+  <!-- 무신사 송장 (대표 요청 12/29): 주문내역 -> 우체국 등록용 엑셀, 우체국 송장번호 -> 무신사 등록용 메모장 -->
+  <div id="ms" class="hidden">
+  <h1>🚚 무신사 송장</h1>
+  <div id="msStatus" class="status"></div>
+  <div class="card">
+    <div class="fold"><span><b>받는 곳</b> · <span id="msDest">불러오는 중…</span></span><a id="msDestChg" class="hidden">바꾸기</a></div>
+    <div id="msKey" class="hidden" style="margin-top:8px"><input type="password" id="msTok" placeholder="github_pat_로 시작하는 열쇠" autocomplete="off" style="width:300px;max-width:100%"> <button type="button" class="lnk" id="msTokSet">이 PC에 넣기</button></div>
+    <div id="msDestMsg"></div>
+    <input id="msDestFile" type="file" accept=".xlsx,.xls" class="hidden">
+  </div>
+  <div class="card">
+    <p class="step"><span class="num">1</span>주문내역 → 우체국 송장 파일</p>
+    <div class="drop" id="msDrop1">무신사 주문내역 엑셀을 누르거나 끌어다 놓으세요</div>
+    <input id="msFile1" type="file" accept=".xlsx,.xls" class="hidden">
+    <div id="msOut1"></div>
+    <button type="button" class="go hidden" id="msGo1"><span>우체국 송장 파일 만들기</span></button>
+    <div id="msRes1"></div>
+  </div>
+  <div class="card">
+    <p class="step"><span class="num">2</span>우체국 송장번호 → 무신사 등록용 메모장</p>
+    <div class="drop" id="msDrop2">우체국에서 받은 송장번호 엑셀(등기번호)을 누르거나 끌어다 놓으세요</div>
+    <input id="msFile2" type="file" accept=".xlsx,.xls" class="hidden">
+    <div id="msOut2"></div>
+    <p class="note" style="margin:12px 0 4px">무신사의 <b>주문번호</b>와 <b>주문일련번호</b> 두 칸을 복사해서 붙여 넣으세요. (머리글이 있어도 됩니다)</p>
+    <textarea id="msPairs" spellcheck="false" placeholder="주문번호&#9;주문일련번호"></textarea>
+    <button type="button" class="go" id="msGo2" disabled><span>메모장 파일 만들기</span></button>
+    <div id="msRes2"></div>
+  </div>
+  <p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리됩니다. 받는 곳만 비공개 기록 저장소에 저장하고, 만든 파일은 작업 기록에 올리지 않습니다.</p>
+  </div>
+
+  <div id="cp">
   <h1>📦 쿠팡 발주서 정리</h1>
 
   <div id="setup">
@@ -188,6 +237,7 @@
 
   <div class="foot"><p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리되고, 어디에도 전송되지 않습니다. 담당자 열쇠가 있는 PC는 만든 결과 파일을 비공개 기록 저장소(작업 기록)에 올립니다.</p>
     <a id="openList">📋 등록한 품목 보기</a></div>
+  </div>
 </main>
 
 <!-- 새 품목 등록 (사용자 12/18): 입력한 내용은 저장소의 tool/items.json에 저장되어 모든 PC에 반영됨 -->
@@ -234,7 +284,7 @@
 
 <script src="vendor/pyodide/pyodide.js"></script>
 <script>
-const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py'];
+const TOOL = ['build.py', 'order.py', 'parse.py', 'weights.py', 'barcode_xls.py', 'info.py', 'items.py', 'verify.py', 'xls_read.py', 'version.py', 'musinsa.py'];
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(); const TODAY = pad(now.getMonth() + 1) + pad(now.getDate());
@@ -289,7 +339,7 @@ async function boot() {
     setStatus('준비 완료. 파일을 올리고 [발주서 만들기]를 누르세요.');
     for (const p of picked) if (!p.info) await readInfo(p);
   } catch (e) { setStatus('준비 실패: ' + e.message + ' (인터넷 연결을 확인하고 새로고침해 주세요)', 'err'); py = null; }
-  render();
+  render(); msReady();
 }
 
 // ---- 올린 파일 훑어보기 (발주등록일·센터·장수·입고일) ----
@@ -384,6 +434,7 @@ addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; document.bo
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
+  if (!$('ms').classList.contains('hidden')) { msFiles(e.dataTransfer.files); return; }
   if (busy) return;
   if (!$('setup').classList.contains('hidden')) addFiles(e.dataTransfer.files);
   else { newJob(); addFiles(e.dataTransfer.files); }
@@ -890,7 +941,153 @@ $('histReload').onclick = histLoad;
 $('hTokSet').onclick = () => { const t = $('hTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} $('hTok').value = ''; histLoad(); };
 histLoad();
 
-render();
+// ================= 무신사 송장 (대표 요청 12/29) =================
+// 계산은 tool/musinsa.py가 함. 받는 곳은 공개 저장소에 적지 않고 비공개 저장소의 musinsa.json에 둠 (대표 결정 12/29)
+const MS_PATH = 'musinsa.json';
+let msDest = null, msOrders = null, msTrack = null, msTokSeen = null;
+const msMsg = (id, h, cls) => $(id).innerHTML = h ? `<div class="msg ${cls || 'err'}">${h}</div>` : '';
+const msList = a => a.slice(0, 30).map(esc).join('<br>') + (a.length > 30 ? `<br>… ${a.length - 30}개 더` : '');
+function msPy(code, args) {
+  py.globals.set('MSA', JSON.stringify(args || {}));
+  return JSON.parse(py.runPython(`
+import sys, json, warnings
+if '/tool' not in sys.path: sys.path.insert(0, '/tool')
+import musinsa as _ms
+_a = json.loads(MSA)
+def _msrun():
+${code.split('\n').map(l => '    ' + l).join('\n')}
+try:
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        _r = {'v': _msrun()}
+except ValueError as e: _r = {'err': str(e)}
+except Exception as e: _r = {'err': '파일을 읽지 못했습니다 (' + type(e).__name__ + ': ' + str(e) + ')'}
+json.dumps(_r, ensure_ascii=False)
+`));
+}
+function msCall(code, args) { const r = msPy(code, args); if (r.err) throw new Error(r.err); return r.v; }
+async function msPut(file) { py.FS.mkdirTree('/ms'); py.FS.writeFile('/ms/in', new Uint8Array(await file.arrayBuffer())); return '/ms/in'; }
+function msLink(name, blob, big, bc) {
+  const a = document.createElement('a'); a.className = 'dl' + (bc ? ' bc' : ''); a.href = URL.createObjectURL(blob); a.download = name;
+  a.innerHTML = `<div class="ico">${bc ? 'TXT' : 'XLSX'}</div><div><div class="big">${big}</div><div class="small">${esc(name)}</div></div>`;
+  return a;
+}
+const msDay = () => { const d = new Date(); return String(d.getFullYear()).slice(2) + pad(d.getMonth() + 1) + pad(d.getDate()); };
+
+function showTab(ms) {
+  $('ms').classList.toggle('hidden', !ms); $('cp').classList.toggle('hidden', ms);
+  $('tabMs').setAttribute('aria-selected', ms); $('tabCp').setAttribute('aria-selected', !ms);
+  document.title = ms ? '무신사 송장' : '쿠팡 발주서 정리';
+  if (ms && msTokSeen !== tok()) msLoadDest();
+}
+$('tabCp').onclick = () => showTab(false);
+$('tabMs').onclick = () => showTab(true);
+function msReady() {
+  $('msStatus').textContent = py ? '' : $('status').textContent;
+  $('msGo1').disabled = !py || !msDest || !msOrders || msOrders.errors.length > 0;
+  $('msGo1').firstElementChild.textContent = msDest ? '우체국 송장 파일 만들기' : '받는 곳을 먼저 넣어 주세요 (맨 위)';
+  $('msGo2').disabled = !py || !msTrack || !$('msPairs').value.trim();
+}
+
+// ---- 받는 곳 ----
+async function msLoadDest() {
+  msTokSeen = tok(); msDest = null; msMsg('msDestMsg', '');
+  $('msKey').classList.toggle('hidden', !!tok()); $('msDestChg').classList.add('hidden');
+  if (!tok()) { $('msDest').textContent = '담당자 열쇠가 필요합니다'; msMsg('msDestMsg', '받는 곳은 비공개 저장소에 있어서 담당자 열쇠가 있는 PC에서만 1번을 쓸 수 있습니다. 2번은 열쇠 없이도 됩니다.', 'warn'); msReady(); return; }
+  $('msDest').textContent = '불러오는 중…';
+  try {
+    if (!(await hApi('GET', null))) throw new Error('기록 저장소를 열 수 없습니다. 열쇠에 coupang-order-history 저장소 권한이 있는지 확인해 주세요.');
+    const cur = await hApi('GET', MS_PATH);
+    msDest = cur ? JSON.parse(b64dec(cur.content)).dest || null : null;
+    msShowDest();
+  } catch (e) { $('msDest').textContent = '불러오지 못했습니다'; $('msKey').classList.toggle('hidden', !/열쇠가 맞지/.test(e.message)); msMsg('msDestMsg', esc(e.message)); }
+  msReady(); if (msOrders) msShowOrders();
+}
+function msShowDest() {
+  $('msDest').textContent = msDest ? `${msDest.name} (${msDest.zip}) ${msDest.addr}` : '아직 없음';
+  $('msDestChg').textContent = msDest ? '바꾸기' : '샘플완성파일 올리기'; $('msDestChg').classList.remove('hidden');
+  if (!msDest) msMsg('msDestMsg', '받는 곳이 채워진 <b>샘플완성파일</b>을 한 번만 올려 주세요. 담당자 열쇠가 있는 모든 PC에 같이 적용됩니다.', 'warn');
+}
+$('msDestChg').onclick = () => $('msDestFile').click();
+$('msDestFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) msFiles([f]); };
+$('msTokSet').onclick = () => { const t = $('msTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} $('msTok').value = ''; msLoadDest(); histLoad(); };
+function msAskDest(d) {
+  if (!tok()) { msMsg('msDestMsg', '받는 곳을 저장하려면 담당자 열쇠를 먼저 넣어 주세요.'); return; }
+  msMsg('msDestMsg', `이 받는 곳으로 저장할까요? 열쇠가 있는 모든 PC에 적용됩니다.<br><b>${esc(d.name)}</b> · ${esc(d.phone)}<br>(${esc(d.zip)}) ${esc(d.addr)}<br><button type="button" class="lnk" id="msDestOk" style="margin-top:6px">저장</button> <button type="button" class="lnk" id="msDestNo">취소</button>`, 'warn');
+  $('msDestNo').onclick = () => { msMsg('msDestMsg', ''); if (!msDest) msShowDest(); };
+  $('msDestOk').onclick = async () => {
+    $('msDestOk').disabled = true; $('msDestOk').textContent = '저장하는 중…';
+    try {
+      const cur = await hApi('GET', MS_PATH);
+      await hApi('PUT', MS_PATH, { message: '무신사 받는 곳 저장', content: b64enc(JSON.stringify({ dest: d }, null, 1) + '\n'), branch: 'main', ...(cur ? { sha: cur.sha } : {}) });
+      msDest = d; msShowDest(); msMsg('msDestMsg', '저장했습니다.', 'ok'); if (msOrders) msShowOrders();
+    } catch (e) { msMsg('msDestMsg', '저장하지 못했습니다: ' + esc(e.message)); }
+    msReady();
+  };
+}
+
+// ---- 파일 받기: 무슨 파일인지 머리글로 알아봄 ----
+async function msFiles(list) {
+  if (!py) { $('msStatus').textContent = '프로그램 준비가 끝난 뒤에 파일을 올려 주세요.'; return; }
+  for (const f of list) {
+    try {
+      const path = await msPut(f), k = msCall('return _ms.kind(_a["p"])', { p: path });
+      if (k === 'sample') { msAskDest(msCall('return _ms.read_dest(_a["p"])', { p: path })); $('msDestMsg').scrollIntoView({ block: 'nearest' }); }
+      else if (k === 'orders') { msOrders = { file: f.name, ...msCall('return _ms.read_orders(_a["p"])', { p: path }) }; $('msRes1').innerHTML = ''; msShowOrders(); }
+      else if (k === 'track') { const [t, e] = msCall('return _ms.read_track(_a["p"])', { p: path }); msTrack = { file: f.name, rows: t, errors: e }; $('msRes2').innerHTML = ''; msShowTrack(); }
+      else throw new Error('주문내역·송장번호·샘플완성파일 중 무엇인지 알 수 없습니다. 머리글을 확인해 주세요.');
+    } catch (e) { $('msStatus').innerHTML = `<span class="bad">${esc(f.name)}: ${esc(e.message)}</span>`; msReady(); continue; }
+    msReady();
+  }
+}
+for (const n of ['1', '2']) {
+  $('msDrop' + n).onclick = () => $('msFile' + n).click();
+  $('msFile' + n).onchange = e => { const l = [...e.target.files]; e.target.value = ''; msFiles(l); };
+}
+
+// ---- 1) 우체국 송장 파일 ----
+function msShowOrders() {
+  const o = msOrders, nOrd = new Set(o.rows.map(r => r.no)).size, many = o.rows.filter(r => r.qty > 1).length, flg = o.rows.filter(r => r.flag).length;
+  const badZip = msDest ? o.zips.filter(z => z !== msDest.zip) : [];
+  let h = `<p class="sum"><b>${o.rows.length}줄</b> (주문 ${nOrd}건) · ${esc(o.file)}</p>`;
+  if (o.errors.length) h += `<div class="msg err">읽지 못한 줄이 있어서 만들 수 없습니다.<br>${msList(o.errors)}</div>`;
+  if (badZip.length) h += `<div class="msg err">주문내역의 센터 우편번호(${badZip.map(esc).join(', ')})가 받는 곳(${esc(msDest.zip)})과 다릅니다. 받는 곳이 맞는지 확인하세요.</div>`;
+  if (flg) h += `<div class="msg warn">이름을 확인할 줄이 ${flg}개 있습니다 (노란 줄). 칸을 눌러 고칠 수 있습니다.</div>`;
+  if (many) h += `<div class="msg warn">수량이 2개 이상인 줄이 ${many}개 있습니다. 그 줄만 수량 칸에 숫자를 적습니다 (송장은 한 줄에 1장).</div>`;
+  h += `<div class="mscroll"><table class="mtb"><tr><th>송장에 찍힐 이름 (고칠 수 있음)</th><th>수량</th><th>주문번호 · 원래 상품</th></tr>` + o.rows.map((r, i) =>
+    `<tr class="${r.flag || r.qty > 1 ? 'chk' : ''}"><td><input type="text" data-i="${i}" value="${esc(r.name)}">${r.flag ? `<br><small>⚠ ${esc(r.flag)}</small>` : ''}</td><td>${r.qty > 1 ? `<b>${r.qty}</b>` : r.qty}</td><td>${r.no}<br><small>${esc(r.src)}</small></td></tr>`).join('') + '</table></div>';
+  $('msOut1').innerHTML = h; $('msGo1').classList.remove('hidden');
+}
+$('msOut1').oninput = e => { const i = e.target.dataset.i; if (i != null) { msOrders.rows[+i].name = e.target.value.trim(); $('msRes1').innerHTML = ''; } };
+$('msGo1').onclick = () => {
+  if (msOrders.rows.some(r => !r.name)) { msMsg('msRes1', '이름이 빈칸인 줄이 있습니다.'); return; }
+  try {
+    const n = msCall('return _ms.make_post(_a["rows"], _a["dest"], "/ms/out.xlsx")', { rows: msOrders.rows, dest: msDest });
+    msMsg('msRes1', `✅ ${n}줄을 만들었고, 주문번호·이름·수량이 주문내역과 같은지 확인했습니다.`, 'ok');
+    $('msRes1').appendChild(msLink(`${msDay()}_무신사_우체국송장.xlsx`, new Blob([py.FS.readFile('/ms/out.xlsx')], { type: 'application/octet-stream' }), '우체국 송장 파일'));
+  } catch (e) { msMsg('msRes1', '만들지 못했습니다: ' + esc(e.message)); }
+};
+
+// ---- 2) 무신사 등록용 메모장 ----
+function msShowTrack() {
+  $('msOut2').innerHTML = `<p class="sum"><b>송장번호 ${msTrack.rows.length}개</b> · ${esc(msTrack.file)}</p>` + (msTrack.errors.length ? `<div class="msg err">${msList(msTrack.errors)}</div>` : '');
+}
+$('msPairs').oninput = () => { $('msRes2').innerHTML = ''; msReady(); };
+$('msGo2').onclick = () => {
+  try {
+    const r = msCall(`pairs, e = _ms.read_pairs(_a['text'])
+m = _ms.match(_a['track'], pairs)
+return {**m, 'errors': _a['errs'] + e + m['errors'], 'text': _ms.upload_text(m['lines'])}`, { text: $('msPairs').value, track: msTrack.rows, errs: msTrack.errors });
+    if (r.errors.length || !r.lines.length) { msMsg('msRes2', '만들지 않았습니다. 아래를 고친 뒤 다시 눌러 주세요.<br>' + (r.errors.length ? msList(r.errors) : '맞는 주문번호가 하나도 없습니다.')); return; }
+    msMsg('msRes2', r.skipped.length ? `⚠ ${r.lines.length}줄을 만들었고, 짝이 안 맞는 주문 ${r.skipped.length}건은 <b>뺐습니다</b>.<br>${msList(r.skipped)}` : `✅ ${r.lines.length}줄이 모두 짝이 맞았습니다.`, r.skipped.length ? 'warn' : 'ok');
+    $('msRes2').appendChild(msLink(`${msDay()}_무신사_송장등록.txt`, new Blob([r.text], { type: 'text/plain' }), '무신사 등록용 메모장', true));
+    const mu = r.lines.filter(x => x.multi);
+    if (mu.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg warn">한 주문에 상품이 여러 개인 ${new Set(mu.map(x => x.no)).size}건(${mu.length}줄)은 <b>적힌 순서대로</b> 짝지었습니다. 무신사 화면에서 상품이 맞는지 한두 건 확인하세요.</div>`
+      + `<div class="mscroll"><table class="mtb"><tr><th>주문번호</th><th>주문일련번호</th><th>송장번호</th><th>상품</th></tr>${mu.map(x => `<tr><td class="n">${x.no}</td><td class="n">${x.serial}</td><td class="n">${x.track}</td><td>${esc(x.name)}</td></tr>`).join('')}</table></div>`);
+  } catch (e) { msMsg('msRes2', '만들지 못했습니다: ' + esc(e.message)); }
+};
+
+render(); msReady();
 boot();
 </script>
 </body>
