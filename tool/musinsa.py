@@ -53,19 +53,22 @@ def kind(path):
 
 def short_name(product, option):
     """상품명 + 옵션(색^사이즈) -> 송장에 찍을 이름. -> (이름, 확인할 점 또는 '')
-    샘플에서 줄인 말만 줄이고, 나머지는 원본 이름 그대로 둠 (대표 결정 12/29: 임의로 고치지 말 것)
-    줄이는 것: 맨 끝의 '남녀공용 빅사이즈 S~4XL', 맨 앞의 '컴포트 쭈리'와 그 상품 끝에 겹친 색, 색 앞의 '솔트워싱', 색과 똑같은 [대괄호]"""
+    완성 파일에서 줄인 말만 줄이고, 나머지는 원본 이름 그대로 둠 (대표 결정 12/29: 임의로 고치지 말 것)
+    줄이는 것: 맨 끝의 '남녀공용 빅사이즈 S~4XL', 맨 앞의 '여성', 색과 똑같은 [대괄호],
+      '컴포트 쭈리' 상품 끝에 겹친 색. 이름에 '솔트워싱'이 있을 때만 맨 앞의 '컴포트 쭈리'와 색 앞의 '솔트워싱'도 뺌
+      (솔트워싱이 없는 컴포트 쭈리 상품은 '컴포트_쭈리_'를 그대로 적음: 완성 파일 4개로 확인)"""
     name, parts = ' '.join(product.split()), [' '.join(p.split()) for p in option.split('^')]
     if len(parts) != 2 or not all(parts):
         return '_'.join((name + ' ' + ' '.join(parts)).split()), '옵션이 "색^사이즈" 모양이 아니어서 원본 이름 그대로 둠'
     color, size = parts
     name = re.sub(r' 남녀공용 빅사이즈( \d?[SMLX]+~\d?[SMLX]+)?$', '', name)
     if name.endswith(f' [{color}]'): name = name[:-len(color) - 3]
+    name = name.removeprefix('여성 ')
     if name.startswith('컴포트 쭈리 '):
-        name, base = name[len('컴포트 쭈리 '):], color.removeprefix('솔트워싱 ')
+        base = color.removeprefix('솔트워싱 ')
         for tail in (' ' + color, ' ' + base):
             if name.endswith(tail): name = name[:-len(tail)]; break
-        if '솔트워싱' in name.split(): color = base
+        if '솔트워싱' in name.split(): name, color = name[len('컴포트 쭈리 '):], base
     flag = '줄이지 않은 말이 있음 (원본 이름 그대로 둠)' if '[' in name or '빅사이즈' in name else ''
     return '_'.join((name + ' ' + color + ' ' + size).split()), flag
 
