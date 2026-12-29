@@ -177,12 +177,14 @@
     <div class="drop" id="msDrop2">우체국에서 받은 송장번호 엑셀(등기번호)을 누르거나 끌어다 놓으세요</div>
     <input id="msFile2" type="file" accept=".xlsx,.xls,.csv" class="hidden">
     <div id="msOut2"></div>
-    <p class="note" style="margin:12px 0 4px">무신사의 <b>주문번호</b>와 <b>주문일련번호</b> 두 칸을 복사해서 붙여 넣으세요. (머리글이 있어도 됩니다)</p>
-    <textarea id="msPairs" spellcheck="false" placeholder="주문번호&#9;주문일련번호"></textarea>
+    <p class="note" style="margin:10px 0 4px">1번에 올린 주문내역에 <b>주문일련번호</b> 칸이 있으면 송장번호 엑셀만 올려도 됩니다. 다른 PC에서 만들었다면 그 주문내역도 여기에 같이 올려 주세요.</p>
+    <details id="msPaste"><summary class="note" style="cursor:pointer">일련번호를 직접 붙여 넣기</summary>
+    <p class="note" style="margin:8px 0 4px">무신사의 <b>주문번호</b>와 <b>주문일련번호</b> 두 칸을 복사해서 붙여 넣으세요. (머리글이 있어도 됩니다)</p>
+    <textarea id="msPairs" spellcheck="false" placeholder="주문번호&#9;주문일련번호"></textarea></details>
     <button type="button" class="go" id="msGo2" disabled><span>메모장 파일 만들기</span></button>
     <div id="msRes2"></div>
   </div>
-  <p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리됩니다. 받는 곳만 비공개 기록 저장소에 저장하고, 만든 파일은 작업 기록에 올리지 않습니다.</p>
+  <p class="note">🔒 올린 파일은 이 컴퓨터의 브라우저 안에서만 처리됩니다. 주문번호·일련번호·상품 이름은 2번에서 쓰려고 이 브라우저에만 60일 동안 기억합니다. 받는 곳만 비공개 기록 저장소에 저장하고, 만든 파일은 작업 기록에 올리지 않습니다.</p>
   </div>
 
   <div id="cp">
@@ -989,7 +991,7 @@ function msReady() {
   if (py && msWait.length) { const w = msWait; msWait = []; (async () => { for (const [l, n] of w) await msFiles(l, n); })(); }
   $('msGo1').disabled = !py || !msDest || !msOrders || msOrders.errors.length > 0;
   $('msGo1').firstElementChild.textContent = msDest ? '우체국 송장 파일 만들기' : '받는 곳을 먼저 넣어 주세요 (맨 위)';
-  $('msGo2').disabled = !py || !msTrack || !$('msPairs').value.trim();
+  $('msGo2').disabled = !py || !msTrack;
 }
 
 // ---- 받는 곳 ----
@@ -1034,6 +1036,23 @@ function msAskDest(d) {
 // want: 올린 자리 ('1' 주문내역 칸, '2' 송장번호 칸, 'd' 받는 곳). 다른 종류의 파일이면 엉뚱한 일을 하지 않고 무엇을 올려야 하는지 알려 줌
 const MS_NAME = { orders: '주문내역', track: '우체국 송장번호 파일', sample: '우체국 송장 양식 파일(샘플완성파일이나 이미 만든 송장 파일)' };
 const MS_WANT = { 1: ['orders', 'msRes1', '1번에는 <b>무신사 주문내역</b>(주문번호·상품명·옵션·수량 칸이 있는 엑셀)을 올려 주세요.'], 2: ['track', 'msRes2', '2번에는 <b>우체국에서 받은 송장번호 엑셀</b>(등기번호 칸이 있는 엑셀)을 올려 주세요.'], d: ['sample', 'msDestMsg', '받는 곳에는 <b>샘플완성파일</b>을 올려 주세요.'] };
+// ---- 주문일련번호 기억 (대표 요청 12/29: 2번에 송장번호 파일만 올려도 되게). 이 브라우저에만 둠 ----
+// [{t: 올린 때, rows: [[주문번호, 일련번호, 송장에 찍은 이름], ...]}]
+let msMem = [];
+try { msMem = (JSON.parse(localStorage.getItem('msSerials')) || []).filter(b => b.t > Date.now() - 60 * 864e5); } catch (e) {}
+function msRemember(o) {
+  if (o.errors.length || !o.rows.length || !o.rows.every(r => r.serial)) return false;
+  const rows = o.rows.map(r => [r.no, r.serial, r.name]), key = b => b.map(r => r[1]).join();
+  msMem = msMem.filter(b => key(b.rows) !== key(rows)); msMem.push({ t: Date.now(), rows });
+  try { localStorage.setItem('msSerials', JSON.stringify(msMem)); } catch (e) {}
+  return true;
+}
+// 송장번호 파일에 있는 주문이 든 주문내역을 찾음. 같은 주문이 여러 파일에 있으면 가장 나중 것
+function msFind(track) {
+  const last = {}; msMem.forEach((b, i) => b.rows.forEach(r => last[r[0]] = i));
+  const use = new Set(track.map(r => last[r[0]]));
+  return msMem.flatMap((b, i) => use.has(i) ? b.rows.filter(r => last[r[0]] === i) : []);
+}
 // 새 파일이 잘못됐으면 앞 파일의 목록도 지움 (앞 파일로 잘못 만들지 않게)
 function msClear(want) {
   if (want === '1') { msOrders = null; $('msOut1').innerHTML = ''; $('msGo1').classList.add('hidden'); }
@@ -1049,10 +1068,17 @@ async function msFiles(list, want) {
     try {
       const path = await msPut(f), k = msCall('return _ms.kind(_a["p"])', { p: path }), w = MS_WANT[want];
       const heads = k ? '' : msCall('return _ms.first_row(_a["p"])', { p: path }).join(', ');
+      if (want === '2' && k === 'orders') {           // 2번에 주문내역을 같이 올림: 일련번호만 씀
+        const o = msCall('return _ms.read_orders(_a["p"])', { p: path });
+        if (!msRemember(o)) msMsg(box, `<b>${esc(f.name)}</b>: ` + (o.errors.length ? '읽지 못한 줄이 있습니다.<br>' + msList(o.errors) : '이 주문내역에는 <b>주문일련번호</b> 칸이 없습니다. 무신사에서 그 칸을 넣어 다시 받아 주세요.'));
+        else if (msTrack) msMake();
+        else msMsg(box, `${esc(f.name)}의 일련번호 ${o.rows.length}개를 기억했습니다. 이제 <b>우체국 송장번호 엑셀</b>을 올려 주세요.`, 'ok');
+        msReady(); continue;
+      }
       if (w && k !== w[0]) { msClear(want); msReady(); msMsg(w[1], `<b>${esc(f.name)}</b> 은(는) ${k ? MS_NAME[k] + '입니다' : '머리글을 알아볼 수 없는 파일입니다'}. ${w[2]}${heads ? `<br><small>이 파일의 첫 줄: ${esc(heads)}</small>` : ''}`); continue; }
       if (k === 'sample') { msAskDest(msCall('return _ms.read_dest(_a["p"])', { p: path })); $('msDestMsg').scrollIntoView({ block: 'nearest' }); }
-      else if (k === 'orders') { msOrders = { file: f.name, ...msCall('return _ms.read_orders(_a["p"])', { p: path }) }; $('msRes1').innerHTML = ''; msShowOrders(); }
-      else if (k === 'track') { const [t, e] = msCall('return _ms.read_track(_a["p"])', { p: path }); msTrack = { file: f.name, rows: t, errors: e }; $('msRes2').innerHTML = ''; msShowTrack(); }
+      else if (k === 'orders') { msOrders = { file: f.name, ...msCall('return _ms.read_orders(_a["p"])', { p: path }) }; $('msRes1').innerHTML = ''; msRemember(msOrders); msShowOrders(); }
+      else if (k === 'track') { const [t, e] = msCall('return _ms.read_track(_a["p"])', { p: path }); msTrack = { file: f.name, rows: t, errors: e }; $('msRes2').innerHTML = ''; msShowTrack(); msMake(); }
       else throw new Error('주문내역·송장번호·샘플완성파일 중 무엇인지 알 수 없습니다. 첫 줄 머리글을 확인해 주세요.' + (heads ? ` (이 파일의 첫 줄: ${heads})` : ''));
       if (box !== (k === 'orders' ? 'msRes1' : k === 'track' ? 'msRes2' : 'msDestMsg')) msMsg(box, '');
     } catch (e) {
@@ -1076,6 +1102,7 @@ function msShowOrders() {
   if (badZip.length) h += `<div class="msg err">주문내역의 센터 우편번호(${badZip.map(esc).join(', ')})가 받는 곳(${esc(msDest.zip)})과 다릅니다. 받는 곳이 맞는지 확인하세요.</div>`;
   if (flg) h += `<div class="msg warn">이름을 확인할 줄이 ${flg}개 있습니다 (노란 줄). 칸을 눌러 고칠 수 있습니다.</div>`;
   if (many) h += `<div class="msg warn">수량이 2개 이상인 줄이 ${many}개 있습니다. 그 줄만 수량 칸에 숫자를 적습니다 (송장은 한 줄에 1장).</div>`;
+  if (!o.errors.length) h += o.rows.every(r => r.serial) ? '<div class="msg ok">주문일련번호도 기억했습니다. 2번에는 우체국 송장번호 엑셀만 올리면 됩니다.</div>' : '<div class="msg warn">이 주문내역에는 <b>주문일련번호</b> 칸이 없습니다. 송장 파일은 만들 수 있지만, 2번에서 일련번호가 따로 필요합니다.</div>';
   h += `<div class="mscroll"><table class="mtb"><tr><th>송장에 찍힐 이름 (고칠 수 있음)</th><th>수량</th><th>주문번호 · 원래 상품</th></tr>` + o.rows.map((r, i) =>
     `<tr class="${r.flag || r.qty > 1 ? 'chk' : ''}"><td><input type="text" data-i="${i}" value="${esc(r.name)}">${r.flag ? `<br><small>⚠ ${esc(r.flag)}</small>` : ''}</td><td>${r.qty > 1 ? `<b>${r.qty}</b>` : r.qty}</td><td>${r.no}<br><small>${esc(r.src)}</small></td></tr>`).join('') + '</table></div>';
   $('msOut1').innerHTML = h; $('msGo1').classList.remove('hidden');
@@ -1085,6 +1112,7 @@ $('msGo1').onclick = () => {
   if (msOrders.rows.some(r => !r.name)) { msMsg('msRes1', '이름이 빈칸인 줄이 있습니다.'); return; }
   try {
     const n = msCall('return _ms.make_post(_a["rows"], _a["dest"], "/ms/out.xlsx")', { rows: msOrders.rows, dest: msDest });
+    msRemember(msOrders);      // 고친 이름까지 기억
     msMsg('msRes1', `✅ ${n}줄을 만들었고, 주문번호·이름·수량이 주문내역과 같은지 확인했습니다.`, 'ok');
     $('msRes1').appendChild(msLink(`${msDay()}_무신사_우체국송장.xlsx`, new Blob([py.FS.readFile('/ms/out.xlsx')], { type: 'application/octet-stream' }), '우체국 송장 파일'));
   } catch (e) { msMsg('msRes1', '만들지 못했습니다: ' + esc(e.message)); }
@@ -1095,11 +1123,14 @@ function msShowTrack() {
   $('msOut2').innerHTML = `<p class="sum"><b>송장번호 ${msTrack.rows.length}개</b> · ${esc(msTrack.file)}</p>` + (msTrack.errors.length ? `<div class="msg err">${msList(msTrack.errors)}</div>` : '');
 }
 $('msPairs').oninput = () => { $('msRes2').innerHTML = ''; msReady(); };
-$('msGo2').onclick = () => {
+$('msGo2').onclick = () => msMake();
+function msMake() {
+  const text = $('msPairs').value.trim(), mem = text ? [] : msFind(msTrack.rows);
+  if (!text && !mem.length && !msTrack.errors.length) { msMsg('msRes2', '이 송장들의 <b>주문일련번호</b>를 아직 모릅니다. <b>주문일련번호 칸이 있는 무신사 주문내역 엑셀</b>을 여기 2번에 같이 올려 주세요. 자동으로 만들어집니다.', 'warn'); return; }
   try {
-    const r = msCall(`pairs, e = _ms.read_pairs(_a['text'])
+    const r = msCall(`pairs, e = _ms.read_pairs(_a['text']) if _a['text'] else ([tuple(x) for x in _a['mem']], [])
 m = _ms.match(_a['track'], pairs)
-return {**m, 'errors': _a['errs'] + e + m['errors'], 'text': _ms.upload_text(m['lines'])}`, { text: $('msPairs').value, track: msTrack.rows, errs: msTrack.errors });
+return {**m, 'errors': _a['errs'] + e + m['errors'], 'text': _ms.upload_text(m['lines'])}`, { text, mem, track: msTrack.rows, errs: msTrack.errors });
     if (r.errors.length || !r.lines.length) { msMsg('msRes2', '만들지 않았습니다. 아래를 고친 뒤 다시 눌러 주세요.<br>' + (r.errors.length ? msList(r.errors) : '맞는 주문번호가 하나도 없습니다.')); return; }
     msMsg('msRes2', r.skipped.length ? `⚠ ${r.lines.length}줄을 만들었고, 짝이 안 맞는 주문 ${r.skipped.length}건은 <b>뺐습니다</b>.<br>${msList(r.skipped)}` : `✅ ${r.lines.length}줄이 모두 짝이 맞았습니다.`, r.skipped.length ? 'warn' : 'ok');
     $('msRes2').appendChild(msLink(`${msDay()}_무신사_송장등록.txt`, new Blob([r.text], { type: 'text/plain' }), '무신사 등록용 메모장', true));
@@ -1109,7 +1140,7 @@ return {**m, 'errors': _a['errs'] + e + m['errors'], 'text': _ms.upload_text(m['
     if (mu.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg warn">한 주문에 상품이 여러 개인 ${new Set(mu.map(x => x.no)).size}건(${mu.length}줄)은 <b>적힌 순서대로</b> 짝지었습니다. 무신사 화면에서 상품이 맞는지 한두 건 확인하세요.</div>`
       + `<div class="mscroll"><table class="mtb"><tr><th>주문번호</th><th>주문일련번호</th><th>송장번호</th><th>상품</th></tr>${mu.map(x => `<tr><td class="n">${x.no}</td><td class="n">${x.serial}</td><td class="n">${x.track}</td><td>${esc(x.name)}</td></tr>`).join('')}</table></div>`);
   } catch (e) { msMsg('msRes2', '만들지 못했습니다: ' + esc(e.message)); }
-};
+}
 
 render(); msReady();
 boot();
