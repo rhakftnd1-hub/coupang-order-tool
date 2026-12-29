@@ -42,7 +42,10 @@ def _load_rows(path, name):
         wb.close()
         return rows
     if name.lower().endswith('.xls'):
-        raise ValueError(f'{name}: 옛 엑셀(.xls)은 읽지 못합니다. 엑셀에서 연 뒤 [다른 이름으로 저장]에서 .xlsx로 저장해서 올려 주세요.')
+        from xls_read import read_xls     # 브라우저에 xlrd가 없어서 직접 읽음
+        try: sheets = read_xls(path)
+        except Exception: raise ValueError(f'{name}: 옛 엑셀(.xls)을 읽지 못했습니다. 엑셀에서 연 뒤 .xlsx로 저장해서 올려 주세요.')
+        return [[_clean(c) for c in r] for r in sheets[0][1]] if sheets else []
     raw = open(path, 'rb').read()
     for enc in ('utf-8-sig', 'cp949'):
         try:
@@ -121,9 +124,15 @@ def split_pack(opt):
     return [f'{m.group(1)} : {m.group(2)}', f'{m.group(3).strip()} : {m.group(4)}']
 
 
+TOPS = ('반팔', '긴팔', '후드', '맨투맨', '티셔츠', '니트', '기모')
+
+
 def is_nonjeans(name, opt):
-    """엘라모·# 등 판매처 이름만 있고 옵션에 남성와이드데님팬츠가 없으면 청바지가 아닌 상품(후드·기모 등)"""
-    return name.strip() in ('엘라모', '#') and '남성와이드데님팬츠' not in opt
+    """청바지가 아닌 상품: 엘라모·# 등 판매처 이름만 있고 옵션에 남성와이드데님팬츠가 없는 것(후드·기모 등),
+    또는 상품명에 반팔·후드 같은 윗옷 말이 있고 데님·청바지·팬츠는 없는 것 (12/29 실제 파일: 엘라모 반팔, 남성 머슬핏 반팔)"""
+    n = name.strip()
+    if '남성와이드데님팬츠' in opt or any(w in n for w in ('데님', '청바지', '팬츠')): return False
+    return n in ('엘라모', '#') or n.startswith('엘라모') or any(w in n for w in TOPS)
 
 
 def line_code(name, opt=''):
@@ -229,15 +238,17 @@ def _set_stock(ws, ins, r, k, target):
 def _apply(wb, ships, day):
     """배송 줄을 그날 출고 칸에 더함 (wb를 바꿈). 매칭 못 한 줄이 있으면 bad에 담고 칸은 안 바꿈"""
     ws = wb[SHEET]
-    body, notes = [], {'cross': [], 'nonjeans': [], 'packs': []}
+    body, notes = [], {'cross': [], 'nonjeans': [], 'packs': [], 'notrack': []}
     for fi, (path, name) in enumerate(ships):
-        body += [r + [fi] for r in _read_one(path, name)]
+        rows = _read_one(path, name)
+        if rows and not any(r[3] for r in rows): notes['notrack'].append(name)
+        body += [r + [fi] for r in rows]
     first = {}
     for r in body: first.setdefault(tuple(r[:4]), r[4])
     keep, seen = [], set()
-    for r in body:                       # 다른 파일에 똑같이 든 줄은 한 번만
+    for r in body:                       # 다른 파일에 똑같이 든 줄은 한 번만 (송장번호가 있는 줄만 견줄 수 있음)
         k = tuple(r[:4])
-        if first[k] != r[4]:
+        if r[3] and first[k] != r[4]:
             if k not in seen: notes['cross'].append(f'{r[0]} | {r[1]} | 수량 {r[2]} | 송장 {r[3]}')
             seen.add(k); continue
         keep.append(r)

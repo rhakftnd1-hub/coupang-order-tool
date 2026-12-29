@@ -168,7 +168,7 @@
   <div class="card">
     <p class="step"><span class="num">2</span>셀메이트 배송 파일 <small class="note" style="font-weight:400">여러 개 한꺼번에 올려도 됩니다</small></p>
     <div class="drop" id="jnDrop2">그날 받은 배송 파일(CSV·엑셀)을 누르거나 끌어다 놓으세요</div>
-    <input id="jnFile2" type="file" accept=".csv,.xlsx" multiple class="hidden">
+    <input id="jnFile2" type="file" accept=".csv,.xlsx,.xls" multiple class="hidden">
     <ul id="jnShips" class="files"></ul>
     <div class="fold" style="margin-top:12px"><span><b>넣을 날짜</b> · 출고 <input id="jnDay" type="text" inputmode="numeric" maxlength="2" style="width:56px"> 일 칸 <small class="note" id="jnDayNote"></small></span></div>
   </div>
@@ -1304,7 +1304,7 @@ json.dumps(_r, ensure_ascii=False)
 async function jnWrite(path, file) { py.FS.mkdirTree('/jn'); py.FS.writeFile(path, new Uint8Array(await file.arrayBuffer())); return path; }
 const jnHash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 const jnFileDay = n => { const m = String(n).match(/(?<!\d)(?:20)?(\d{2})(\d{2})(\d{2})(?!\d)/); return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? [+m[2], +m[3]] : null; };
-const jnExt = n => n.toLowerCase().endsWith('.csv') ? '.csv' : '.xlsx';   // openpyxl은 확장자를 봄
+const jnExt = n => (n.toLowerCase().match(/\.(csv|xlsx|xls)$/) || ['.xlsx'])[0];   // openpyxl은 확장자를 봄
 const jnSz = n => n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + 'KB' : (n / 1048576).toFixed(1) + 'MB';
 
 // ---- 두 번 넣기 막기: 넣은 송장번호를 알아볼 수 없게 바꿔(해시) 이 브라우저에 60일, 작업 기록에도 남김 ----
@@ -1349,7 +1349,7 @@ async function jnFiles1(list, where) {
   const msgs = [];
   for (const f of list) {
     const low = f.name.toLowerCase();
-    if (!/\.(csv|xlsx)$/.test(low)) { msgs.push(`${esc(f.name)}: CSV나 엑셀(.xlsx)만 올릴 수 있습니다.` + (low.endsWith('.xls') ? ' 엑셀에서 연 뒤 [다른 이름으로 저장]에서 .xlsx로 저장해 주세요.' : '')); continue; }
+    if (!/\.(csv|xlsx|xls)$/.test(low)) { msgs.push(`${esc(f.name)}: CSV나 엑셀(.xlsx·.xls)만 올릴 수 있습니다.`); continue; }
     let stock = false;
     if (low.endsWith('.xlsx')) { await jnWrite('/jn/chk.xlsx', f); try { stock = jnPy('return _jn.is_stock("/jn/chk.xlsx")'); } catch (e) {} }
     if (stock) {
@@ -1366,7 +1366,7 @@ async function jnFiles1(list, where) {
   jnShow(); await jnAnalyze(msgs);
 }
 function jnShow() {
-  const li = (f, del) => `<li><div class="ico">${f.name.toLowerCase().endsWith('.csv') ? 'CSV' : 'XLSX'}</div><div class="meta"><div class="t">${esc(f.name)}</div><div class="s">${f.hist ? '작업 기록에서 가져옴 · ' : ''}${jnSz(f.size)}</div></div>${del ? `<button class="del" data-id="${del}">빼기</button>` : ''}</li>`;
+  const li = (f, del) => `<li><div class="ico">${f.name.toLowerCase().endsWith('.csv') ? 'CSV' : f.name.toLowerCase().endsWith('.xls') ? 'XLS' : 'XLSX'}</div><div class="meta"><div class="t">${esc(f.name)}</div><div class="s">${f.hist ? '작업 기록에서 가져옴 · ' : ''}${jnSz(f.size)}</div></div>${del ? `<button class="del" data-id="${del}">빼기</button>` : ''}</li>`;
   $('jnStock').innerHTML = jnStock ? li(jnStock) : '';
   $('jnShips').innerHTML = jnShips.map(s => li(s, s.id)).join('');
   const fd = jnShips.map(s => jnFileDay(s.name)).filter(Boolean), day = +$('jnDay').value;
@@ -1400,6 +1400,10 @@ function jnPrevShow(msgs) {
   const r = jnRes, box = [];
   if (msgs && msgs.length) box.push(`<div class="msg warn">${msgs.join('<br>')}</div>`);
   if (r.bad.length) box.push(`<div class="msg err"><b>❌ 표에 없는 상품 ${r.bad.length}줄</b> — 추측해서 넣지 않으려고 멈췄습니다. 담당자에게 이 상품을 어느 품번에 넣을지 물어봐 주세요.<br>${msList(r.bad)}</div>`);
+  // 송장번호가 없는 파일: 파일끼리 겹친 줄도, 전에 넣은 송장번호도 찾을 수 없음
+  const nt = r.notes.notrack;
+  if (nt.length && jnShips.length > 1) box.push(`<div class="msg err"><b>⚠ 송장번호가 없는 파일이 있습니다</b>: ${esc(nt.join(', '))}<br>다른 배송 파일과 똑같은 줄이 있어도 찾을 수 없어서 <b>두 번 셀 수 있습니다</b>. 송장번호가 있는 원래 파일(CSV)로 올리거나, 이 파일 하나만 올려 주세요.<label class="opt"><input type="checkbox" class="jnok"> 겹치는 줄이 없는 것을 확인했습니다</label></div>`);
+  else if (nt.length) box.push(`<div class="msg warn">송장번호가 없는 파일이라 전에 넣은 파일인지는 확인하지 못합니다: ${esc(nt.join(', '))}</div>`);
   // 두 번 넣기
   const seen = jnSeen(r.th);
   if (seen.n) box.push(`<div class="msg err"><b>⚠ 이미 넣은 송장번호 ${seen.n}개</b> (마지막: ${esc(seen.when)}). 같은 배송 파일을 두 번 넣는 것일 수 있습니다.<label class="opt"><input type="checkbox" class="jnok"> 확인했습니다. 그래도 넣습니다</label></div>`);
