@@ -171,6 +171,7 @@
     <div id="msOut1"></div>
     <button type="button" class="go hidden" id="msGo1"><span>우체국 송장 파일 만들기</span></button>
     <div id="msRes1"></div>
+    <div id="msDone1" class="hidden" style="text-align:right;margin-top:12px"><button type="button" id="msNew1" class="newjob">새 작업</button></div>
   </div>
   <div class="card">
     <p class="step"><span class="num">2</span>우체국 송장번호 → 무신사 등록용 메모장</p>
@@ -1004,11 +1005,11 @@ function msReady() {
   $('msGo1').disabled = !py || !msDest || !msOrders || msOrders.errors.length > 0;
   $('msGo1').firstElementChild.textContent = msDest ? '우체국 송장 파일 만들기' : '받는 곳을 먼저 넣어 주세요 (맨 위)';
   $('msGo2').disabled = !py || !msTrack;
-  $('msDone').classList.toggle('hidden', !msOrders && !msTrack);
+  $('msDone1').classList.toggle('hidden', !msOrders); $('msDone').classList.toggle('hidden', !msTrack);      // 새 작업 버튼: 파일을 올린 칸에 보임
 }
 
 // ---- 새 작업: 화면만 비움. 받는 곳·기억한 일련번호·작업 기록은 그대로 ----
-$('msNew').onclick = () => {
+$('msNew').onclick = $('msNew1').onclick = () => {
   msClear('1'); msClear('2');
   for (const id of ['msRes1', 'msRes2', 'msDestMsg']) $(id).innerHTML = '';
   $('msPairs').value = ''; $('msPaste').open = false;
