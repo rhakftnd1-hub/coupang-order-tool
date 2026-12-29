@@ -19,14 +19,48 @@ def _txt(v):
     return str(v).replace('\xa0', ' ').strip()
 
 
+RESAVE = '엑셀에서 연 뒤 [다른 이름으로 저장]에서 .xlsx로 저장해서 다시 올려 주세요'
+
+
+def _html_rows(text):
+    """이름만 .xls이고 속은 웹 표(HTML)인 파일 -> 줄 목록"""
+    from html.parser import HTMLParser
+    rows, cell = [], [None]
+    class P(HTMLParser):
+        def handle_starttag(self, t, a):
+            if t == 'tr': rows.append([])
+            elif t in ('td', 'th'):
+                if not rows: rows.append([])
+                cell[0] = []
+        def handle_data(self, d):
+            if cell[0] is not None: cell[0].append(d)
+        def handle_endtag(self, t):
+            if t in ('td', 'th') and cell[0] is not None: rows[-1].append(''.join(cell[0]).strip()); cell[0] = None
+    P().feed(text)
+    return rows
+
+
 def _sheets(path):
-    """엑셀(.xlsx·.xls) -> [[칸 값, ...], ...] 시트마다"""
-    with open(path, 'rb') as f: old = f.read(8) == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1'
-    if old:
+    """엑셀(.xlsx·.xls), 속이 웹 표인 .xls, .csv -> [[칸 값, ...], ...] 시트마다. 확장자가 아니라 내용으로 알아봄"""
+    with open(path, 'rb') as f: b = f.read()
+    if not b: raise ValueError('빈 파일입니다')
+    if b[:8] == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+        if 'EncryptedPackage'.encode('utf-16-le') in b: raise ValueError('암호가 걸린 엑셀입니다. 암호를 풀고 저장해서 다시 올려 주세요')
         import xls_read
-        return [rows for _, rows in xls_read.read_xls(path)]
+        try: return [rows for _, rows in xls_read.read_xls(path)]
+        except Exception as e: raise ValueError(f'이 .xls 파일을 읽지 못했습니다. {RESAVE}') from e
+    if b[:2] != b'PK':
+        for enc in ('utf-16' if b[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig', 'cp949'):
+            try: text = b.decode(enc); break
+            except UnicodeError: text = None
+        if text is None or '\0' in text: raise ValueError(f'엑셀 파일이 아니거나 회사 보안(DRM)이 걸린 파일 같습니다. {RESAVE}')
+        if re.search(r'<t[rdh][\s>]', text, re.I): return [_html_rows(text)]
+        import csv
+        first = text.split('\n', 1)[0]
+        return [list(csv.reader(io.StringIO(text), delimiter='\t' if '\t' in first else ','))]
     import openpyxl
-    with open(path, 'rb') as f: wb = openpyxl.load_workbook(io.BytesIO(f.read()), data_only=True)   # 확장자를 따지지 않게
+    try: wb = openpyxl.load_workbook(io.BytesIO(b), data_only=True)
+    except Exception as e: raise ValueError(f'이 엑셀 파일을 읽지 못했습니다. {RESAVE}') from e
     return [[list(r) for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets]
 
 
@@ -49,6 +83,15 @@ def kind(path):
     for k, need in (('track', TRACK_NEED), ('orders', ORDER_NEED), ('sample', [h for _, h in DEST])):
         if _table(path, need): return k
     return ''
+
+
+def first_row(path):
+    """무슨 파일인지 못 알아봤을 때 보여 줄 첫 줄 칸 이름들"""
+    for rows in _sheets(path):
+        for r in rows[:10]:
+            v = [_txt(x)[:20] for x in r if _txt(x)]
+            if v: return v[:15]
+    return []
 
 
 def short_name(product, option):
