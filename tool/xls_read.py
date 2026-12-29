@@ -124,9 +124,20 @@ def read_xls(path):
     sst = _sst(sst_parts) if sst_parts else []
     out = []
     for name, off in sheets:
-        cells = {}
+        cells, fcell = {}, None
         for t, b, pos in _records(wb, off):
             if t == 0x000A and pos > off: break
+            if t == 0x0006:                       # FORMULA: 계산된 값을 씀 (CSV의 ="6080..."를 엑셀이 xls로 저장하면 수식이 됨)
+                r, c = struct.unpack_from('<HH', b); res = b[6:14]; fcell = None
+                if res[6:8] == b'\xff\xff':
+                    if res[0] == 0: fcell = (r, c)        # 글자: 바로 다음 STRING에 있음
+                    elif res[0] == 1: cells[(r, c)] = float(res[2])
+                else: cells[(r, c)] = struct.unpack('<d', res)[0]
+                continue
+            if t == 0x0207 and fcell:                 # STRING (수식 결과 글자)
+                n, fl = struct.unpack_from('<H', b)[0], b[2]
+                cells[fcell] = b[3:3 + n * 2].decode('utf-16-le') if fl & 1 else b[3:3 + n].decode('latin-1'); fcell = None
+                continue
             if t == 0x00FD:  r, c, _, i = struct.unpack_from('<HHHI', b); cells[(r, c)] = sst[i]
             elif t == 0x0203: r, c, _, v = struct.unpack_from('<HHHd', b); cells[(r, c)] = v
             elif t == 0x027E: r, c, _, v = struct.unpack_from('<HHHI', b); cells[(r, c)] = _rk(v)
