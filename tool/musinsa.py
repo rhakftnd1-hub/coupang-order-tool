@@ -46,7 +46,7 @@ TRACK_NEED = ['등기번호', '상품명']
 
 def kind(path):
     """올린 파일이 무엇인지: orders(주문내역) / track(우체국 송장번호) / sample(샘플완성파일) / ''"""
-    for k, need in (('track', TRACK_NEED), ('sample', [h for _, h in DEST]), ('orders', ORDER_NEED)):
+    for k, need in (('track', TRACK_NEED), ('orders', ORDER_NEED), ('sample', [h for _, h in DEST])):
         if _table(path, need): return k
     return ''
 

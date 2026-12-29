@@ -434,7 +434,7 @@ addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; document.bo
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
-  if (!$('ms').classList.contains('hidden')) { msFiles(e.dataTransfer.files); return; }
+  if (!$('ms').classList.contains('hidden')) { msFiles(e.dataTransfer.files, e.target.closest('#msDrop1') ? '1' : e.target.closest('#msDrop2') ? '2' : ''); return; }
   if (busy) return;
   if (!$('setup').classList.contains('hidden')) addFiles(e.dataTransfer.files);
   else { newJob(); addFiles(e.dataTransfer.files); }
@@ -1009,9 +1009,10 @@ function msShowDest() {
   if (!msDest) msMsg('msDestMsg', '받는 곳이 채워진 <b>샘플완성파일</b>을 한 번만 올려 주세요. 담당자 열쇠가 있는 모든 PC에 같이 적용됩니다.', 'warn');
 }
 $('msDestChg').onclick = () => $('msDestFile').click();
-$('msDestFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) msFiles([f]); };
+$('msDestFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) msFiles([f], 'd'); };
 $('msTokSet').onclick = () => { const t = $('msTok').value.trim(); if (!t) return; try { localStorage.setItem('ghToken', t); } catch (e) {} $('msTok').value = ''; msLoadDest(); histLoad(); };
 function msAskDest(d) {
+  if (msDest && ['name', 'phone', 'zip', 'addr'].every(k => msDest[k] === d[k])) { msMsg('msDestMsg', '이미 저장된 받는 곳과 같습니다. 다시 저장하지 않아도 됩니다. 이제 1번에 주문내역을 올려 주세요.', 'ok'); return; }
   if (!tok()) { msMsg('msDestMsg', '받는 곳을 저장하려면 담당자 열쇠를 먼저 넣어 주세요.'); return; }
   msMsg('msDestMsg', `이 받는 곳으로 저장할까요? 열쇠가 있는 모든 PC에 적용됩니다.<br><b>${esc(d.name)}</b> · ${esc(d.phone)}<br>(${esc(d.zip)}) ${esc(d.addr)}<br><button type="button" class="lnk" id="msDestOk" style="margin-top:6px">저장</button> <button type="button" class="lnk" id="msDestNo">취소</button>`, 'warn');
   $('msDestNo').onclick = () => { msMsg('msDestMsg', ''); if (!msDest) msShowDest(); };
@@ -1027,11 +1028,15 @@ function msAskDest(d) {
 }
 
 // ---- 파일 받기: 무슨 파일인지 머리글로 알아봄 ----
-async function msFiles(list) {
+// want: 올린 자리 ('1' 주문내역 칸, '2' 송장번호 칸, 'd' 받는 곳). 다른 종류의 파일이면 엉뚱한 일을 하지 않고 무엇을 올려야 하는지 알려 줌
+const MS_NAME = { orders: '주문내역', track: '우체국 송장번호 파일', sample: '우체국 송장 양식 파일(샘플완성파일이나 이미 만든 송장 파일)' };
+const MS_WANT = { 1: ['orders', 'msRes1', '1번에는 <b>무신사 주문내역</b>(주문번호·상품명·옵션·수량 칸이 있는 엑셀)을 올려 주세요.'], 2: ['track', 'msRes2', '2번에는 <b>우체국에서 받은 송장번호 엑셀</b>(등기번호 칸이 있는 엑셀)을 올려 주세요.'], d: ['sample', 'msDestMsg', '받는 곳에는 <b>샘플완성파일</b>을 올려 주세요.'] };
+async function msFiles(list, want) {
   if (!py) { $('msStatus').textContent = '프로그램 준비가 끝난 뒤에 파일을 올려 주세요.'; return; }
   for (const f of list) {
     try {
-      const path = await msPut(f), k = msCall('return _ms.kind(_a["p"])', { p: path });
+      const path = await msPut(f), k = msCall('return _ms.kind(_a["p"])', { p: path }), w = MS_WANT[want];
+      if (w && k !== w[0]) { msMsg(w[1], `<b>${esc(f.name)}</b> 은(는) ${k ? MS_NAME[k] + '입니다' : '머리글을 알아볼 수 없는 파일입니다'}. ${w[2]}`); continue; }
       if (k === 'sample') { msAskDest(msCall('return _ms.read_dest(_a["p"])', { p: path })); $('msDestMsg').scrollIntoView({ block: 'nearest' }); }
       else if (k === 'orders') { msOrders = { file: f.name, ...msCall('return _ms.read_orders(_a["p"])', { p: path }) }; $('msRes1').innerHTML = ''; msShowOrders(); }
       else if (k === 'track') { const [t, e] = msCall('return _ms.read_track(_a["p"])', { p: path }); msTrack = { file: f.name, rows: t, errors: e }; $('msRes2').innerHTML = ''; msShowTrack(); }
@@ -1042,7 +1047,7 @@ async function msFiles(list) {
 }
 for (const n of ['1', '2']) {
   $('msDrop' + n).onclick = () => $('msFile' + n).click();
-  $('msFile' + n).onchange = e => { const l = [...e.target.files]; e.target.value = ''; msFiles(l); };
+  $('msFile' + n).onchange = e => { const l = [...e.target.files]; e.target.value = ''; msFiles(l, n); };
 }
 
 // ---- 1) 우체국 송장 파일 ----
