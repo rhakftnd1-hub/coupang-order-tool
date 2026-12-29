@@ -117,12 +117,13 @@ def short_name(product, option):
 
 
 def read_orders(path):
-    """-> {rows: [{no, name, qty, flag}], zips: [센터 우편번호], errors: [...]}"""
+    """-> {rows: [{no, serial, name, qty, flag}], zips: [센터 우편번호], errors: [...]}"""
     t = _table(path, ORDER_NEED)
     if not t: raise ValueError('주문내역 파일이 아닙니다 (주문번호·상품명·옵션·수량 칸이 필요)')
     head, body = t
     col = lambda *ns: next((head.index(n) for n in ns if n in head), None)
     c_no, c_p, c_o, c_q, c_z = col('주문번호'), col('상품명'), col('옵션'), col('주문수량', '수량'), col('센터 우편번호')
+    c_s = col('주문일련번호')       # 있으면 2번(메모장)에서 붙여 넣기 없이 짝지음
     rows, errors, zips = [], [], []
     for i, r in enumerate(body, 1):
         g = lambda c: _txt(r[c]) if c is not None and c < len(r) else ''
@@ -132,8 +133,10 @@ def read_orders(path):
             continue
         if not g(c_p): errors.append(f'{i}번째 줄: 상품명이 빈칸'); continue
         if not re.fullmatch(r'[1-9]\d*', q): errors.append(f'{i}번째 줄: 수량을 읽지 못함 ({q or "빈칸"})'); continue
+        serial = g(c_s)
+        if c_s is not None and not re.fullmatch(r'\d{8,10}', serial): errors.append(f'{i}번째 줄: 주문일련번호를 읽지 못함 ({serial or "빈칸"})'); continue
         name, flag = short_name(g(c_p), g(c_o))
-        rows.append({'no': no, 'src': f'{g(c_p)} / {g(c_o)}', 'name': name, 'qty': int(q), 'flag': flag})
+        rows.append({'no': no, 'serial': serial, 'src': f'{g(c_p)} / {g(c_o)}', 'name': name, 'qty': int(q), 'flag': flag})
         z = g(c_z)
         if z and z.zfill(5) not in zips: zips.append(z.zfill(5))
     return {'rows': rows, 'zips': zips, 'errors': errors}
@@ -223,13 +226,15 @@ def read_pairs(text):
 def match(track, pairs):
     """주문번호로 짝지음.
     - 합포장(그 주문의 송장번호가 한 가지): 일련번호 줄마다 같은 송장번호를 적음. 같은 일련번호가 여러 줄이면 여러 줄 그대로 (대표 결정 12/29)
-    - 송장번호가 여러 가지면 두 목록에 적힌 순서대로. 개수가 다르면 추측하지 않고 통째로 빼고 알려 줌
+    - pairs에 송장에 찍은 이름도 있으면 [(주문번호, 일련번호, 이름)] 이름으로 짝지음 (여러 상품 주문도 정확함)
+    - 송장번호가 여러 가지인데 이름이 없거나 서로 다르면 두 목록에 적힌 순서대로 (multi로 표시). 개수가 다르면 추측하지 않고 통째로 빼고 알려 줌
     -> {lines: [{serial, track, no, name, multi, shared}], skipped, warns, errors}"""
     T, P = OrderedDict(), OrderedDict()
     for no, t, name in track: T.setdefault(no, []).append((t, name))
-    for no, s in pairs: P.setdefault(no, []).append(s)
+    names = OrderedDict()
+    for no, s, *n in pairs: P.setdefault(no, []).append(s); names.setdefault(no, []).append(n[0] if n else None)
     own, box = {}, {}
-    for no, s in pairs: own.setdefault(s, set()).add(no)
+    for no, s, *_ in pairs: own.setdefault(s, set()).add(no)
     for no, t, _ in track: box.setdefault(t, set()).add(no)
     errors = [f'주문일련번호 {s}가 서로 다른 주문 {len(v)}건에 있음' for s, v in own.items() if len(v) > 1]
     warns = [f'송장번호 {t}가 서로 다른 주문 {len(v)}건에 있음: {", ".join(sorted(v))}' for t, v in box.items() if len(v) > 1]
@@ -238,14 +243,17 @@ def match(track, pairs):
     for no in OrderedDict.fromkeys(list(P) + list(T)):
         a, b, kinds = len(P.get(no, [])), len(T.get(no, [])), len({t for t, _ in T.get(no, [])})
         if not b: skipped.append(f'{no}: 송장번호가 없음')
-        elif not a: skipped.append(f'{no}: 붙여 넣은 목록에 없음')
+        elif not a: skipped.append(f'{no}: 주문일련번호를 찾지 못함')
         elif kinds > 1 and a != b: skipped.append(f'{no}: 일련번호 {a}개, 송장번호 {b}개로 개수가 다름')
+    byname = {no for no, v in names.items() if None not in v and sorted(v) == sorted(n for _, n in T.get(no, []))}
+    left = {no: list(T[no]) for no in byname}
     lines, at = [], Counter()
-    for no, s in pairs:
+    for no, s, *n in pairs:
         ts = T.get(no, []); one = len({t for t, _ in ts}) == 1
         if not ts or (not one and len(P[no]) != len(ts)): continue
-        t, name = ts[at[no]] if len(ts) == len(P[no]) else (ts[0][0], ', '.join(n for _, n in ts)); at[no] += 1
-        lines.append({'serial': s, 'track': t, 'no': no, 'name': name, 'multi': len(P[no]) > 1 and not one, 'shared': len(P[no]) > 1 and one})
+        if no in byname: t, name = left[no].pop(next(i for i, x in enumerate(left[no]) if x[1] == n[0]))
+        else: t, name = ts[at[no]] if len(ts) == len(P[no]) else (ts[0][0], ', '.join(n for _, n in ts)); at[no] += 1
+        lines.append({'serial': s, 'track': t, 'no': no, 'name': name, 'multi': len(P[no]) > 1 and not one and no not in byname, 'shared': len(P[no]) > 1 and one})
     return {'lines': lines, 'skipped': skipped, 'warns': warns, 'errors': errors}
 
 
@@ -267,7 +275,11 @@ def main(a):
         print(f"저장: {n}줄, 주문 {len({r['no'] for r in o['rows']})}건")
     else:
         track, e1 = read_track(a[1])
-        with open(a[2], encoding='utf-8-sig') as f: pairs, e2 = read_pairs(f.read())
+        if kind(a[2]) == 'orders':                         # 주문일련번호 칸이 있는 주문내역 엑셀
+            o = read_orders(a[2]); pairs, e2 = [(r['no'], r['serial'], r['name']) for r in o['rows']], o['errors']
+            if not all(p[1] for p in pairs): sys.exit('!! 이 주문내역에는 주문일련번호 칸이 없음')
+        else:
+            with open(a[2], encoding='utf-8-sig') as f: pairs, e2 = read_pairs(f.read())
         m = match(track, pairs)
         for x in m['lines']: print(x['serial'], x['track'], x['name'], '(여러 개 주문: 순서로 짝지음)' if x['multi'] else '(합포장: 같은 송장번호)' if x['shared'] else '')
         for s in m['skipped']: print('!! 뺀 주문', s)
