@@ -4,6 +4,7 @@
 *.xlsm
 *.csv
 *.docx
+*.pptx
 *.json
 !vendor/pyodide/*.json
 __pycache__/
