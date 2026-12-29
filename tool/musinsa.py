@@ -52,23 +52,22 @@ def kind(path):
 
 
 def short_name(product, option):
-    """상품명 + 옵션(색^사이즈) -> 송장에 찍을 이름. -> (이름, 확인할 점 또는 '')"""
-    parts = [' '.join(p.split()) for p in option.split('^')]
+    """상품명 + 옵션(색^사이즈) -> 송장에 찍을 이름. -> (이름, 확인할 점 또는 '')
+    샘플에서 줄인 말만 줄이고, 나머지는 원본 이름 그대로 둠 (대표 결정 12/29: 임의로 고치지 말 것)
+    줄이는 것: 맨 끝의 '남녀공용 빅사이즈 S~4XL', 맨 앞의 '컴포트 쭈리'와 그 상품 끝에 겹친 색, 색 앞의 '솔트워싱', 색과 똑같은 [대괄호]"""
+    name, parts = ' '.join(product.split()), [' '.join(p.split()) for p in option.split('^')]
     if len(parts) != 2 or not all(parts):
-        return '_'.join((product + ' ' + ' '.join(parts)).split()), '옵션이 "색^사이즈" 모양이 아님'
+        return '_'.join((name + ' ' + ' '.join(parts)).split()), '옵션이 "색^사이즈" 모양이 아니어서 원본 이름 그대로 둠'
     color, size = parts
-    name = re.sub(r'\s*남녀공용\s*빅사이즈.*$', '', ' '.join(product.split()))
-    name = re.sub(r'^컴포트 쭈리 ', '', name)
-    if name.endswith(f'[{color}]'): name = name[:-len(color) - 2].rstrip()
-    # 이름 끝에 색이 또 적혀 있으면 뺌 ("… 맨투맨 솔트워싱 블랙" / "… 맨투맨 블랙")
-    cw = color.split()
-    for k in range(len(cw)):
-        tail = ' ' + ' '.join(cw[k:])
-        if name.endswith(tail): name = name[:-len(tail)].rstrip(); break
-    # 색 앞에 붙은 말(솔트워싱 등)이 이름에 이미 있으면 뺌. 마지막 말(진짜 색)은 늘 남김
-    cw = [w for w in cw[:-1] if w not in name.split()] + cw[-1:]
-    flag = '대괄호가 남아 있음' if '[' in name else ''
-    return '_'.join(name.split() + cw + size.split()), flag
+    name = re.sub(r' 남녀공용 빅사이즈( \d?[SMLX]+~\d?[SMLX]+)?$', '', name)
+    if name.endswith(f' [{color}]'): name = name[:-len(color) - 3]
+    if name.startswith('컴포트 쭈리 '):
+        name, base = name[len('컴포트 쭈리 '):], color.removeprefix('솔트워싱 ')
+        for tail in (' ' + color, ' ' + base):
+            if name.endswith(tail): name = name[:-len(tail)]; break
+        if '솔트워싱' in name.split(): color = base
+    flag = '줄이지 않은 말이 있음 (원본 이름 그대로 둠)' if '[' in name or '빅사이즈' in name else ''
+    return '_'.join((name + ' ' + color + ' ' + size).split()), flag
 
 
 def read_orders(path):
@@ -111,21 +110,33 @@ def make_post(rows, dest, out):
     """우체국 등록용 엑셀. 수량 칸은 1개면 비우고 2개 이상만 숫자를 적음 (대표 결정 12/29)"""
     import openpyxl
     from openpyxl.styles import Font, Alignment, Border, Side
+    from openpyxl.styles.colors import Color
+    from openpyxl.worksheet.dimensions import ColumnDimension
+    # 셀 서식은 샘플완성파일과 똑같이 (대표 요청 12/29)
     wb = openpyxl.Workbook(); ws = wb.active; ws.title = 'sheet1'
     ws.append(HEAD)
-    line = Side(style='thin')
+    def box(ix, left=True):
+        t = Side(style='thin', color=Color(indexed=ix))
+        return Border(left=t if left else Side(), right=t, top=t, bottom=t)
     for c in ws[1]:
-        c.font = Font(name='NanumGothic', size=9, bold=True); c.number_format = '@'
+        c.font = Font(name='NanumGothic', size=9, bold=True, family=3); c.number_format = '@'
         c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        c.border = Border(left=line, right=line, top=line, bottom=line)
+        c.border = box(8, c.column == 1)
+    arial, dotum = Font(name='Arial', size=10, family=2), Font(name='돋움', size=10, family=3, charset=129)
+    left, line = Alignment(horizontal='left', vertical='center'), box(64)
     z = dest['zip']
     for r in rows:
         ws.append([None, None, dest['name'], dest['phone'], z if z.startswith('0') else int(z), dest['addr'],
                    f"{r['name']}({r['no']})", r['qty'] if r['qty'] > 1 else None])
-        for c in ws[ws.max_row]: c.font = Font(name='Arial' if c.column in (1, 2, 4, 5, 8) else '돋움', size=10)
-        ws.cell(ws.max_row, 7).alignment = Alignment(horizontal='left', vertical='center')
-    for k, w in {'A': 21.14, 'B': 21.14, 'C': 21.14, 'D': 21.14, 'E': 14, 'F': 84.43, 'G': 44.71, 'H': 21.14}.items():
-        ws.column_dimensions[k].width = w
+        n = ws.max_row
+        for k in range(1, 9): ws.cell(n, k).font = dotum if k in (3, 6, 7) else arial
+        g = ws.cell(n, 7); g.alignment = left; g.border = line; g.number_format = '#,##0_);[Red]\\(#,##0\\)'
+    for k, lo, hi, w in (('A', 1, 4, 21.140625), ('E', 5, 5, 14), ('F', 6, 6, 84.42578125), ('G', 7, 7, 44.7109375), ('H', 8, 8, 21.140625)):
+        ws.column_dimensions[k] = ColumnDimension(ws, index=k, min=lo, max=hi, width=w, customWidth=True)
+    ws.row_dimensions[1].height = 21
+    ws.sheet_format.defaultRowHeight = 12.75
+    ws.page_setup.orientation = 'portrait'
+    ws.page_margins.left = ws.page_margins.right = 0.75; ws.page_margins.top = ws.page_margins.bottom = 1
     wb.save(out)
     # 저장한 파일을 다시 열어 주문번호·수량이 원래 줄과 같은지 확인
     got = []
@@ -164,25 +175,32 @@ def read_pairs(text):
 
 
 def match(track, pairs):
-    """주문번호로 짝지음. 같은 주문에 여러 줄이면 두 목록에 적힌 순서대로.
-    개수가 다른 주문은 어느 것이 빠졌는지 알 수 없으므로 통째로 빼고 알려 줌 (추측하지 않음)
-    -> {lines: [{serial, track, no, name, multi}], skipped: [...], errors: [...]}"""
-    errors = [f'주문일련번호 {s}가 두 번 있음' for s, n in Counter(s for _, s in pairs).items() if n > 1]
-    errors += [f'등기번호 {t}가 두 번 있음' for t, n in Counter(t for _, t, _ in track).items() if n > 1]
+    """주문번호로 짝지음.
+    - 합포장(그 주문의 송장번호가 한 가지): 일련번호 줄마다 같은 송장번호를 적음. 같은 일련번호가 여러 줄이면 여러 줄 그대로 (대표 결정 12/29)
+    - 송장번호가 여러 가지면 두 목록에 적힌 순서대로. 개수가 다르면 추측하지 않고 통째로 빼고 알려 줌
+    -> {lines: [{serial, track, no, name, multi, shared}], skipped, warns, errors}"""
     T, P = OrderedDict(), OrderedDict()
     for no, t, name in track: T.setdefault(no, []).append((t, name))
     for no, s in pairs: P.setdefault(no, []).append(s)
+    own, box = {}, {}
+    for no, s in pairs: own.setdefault(s, set()).add(no)
+    for no, t, _ in track: box.setdefault(t, set()).add(no)
+    errors = [f'주문일련번호 {s}가 서로 다른 주문 {len(v)}건에 있음' for s, v in own.items() if len(v) > 1]
+    warns = [f'송장번호 {t}가 서로 다른 주문 {len(v)}건에 있음: {", ".join(sorted(v))}' for t, v in box.items() if len(v) > 1]
+    warns += [f'{no}: 같은 일련번호가 여러 줄이라 {len(v)}줄 그대로 적음' for no, v in P.items() if len(set(v)) < len(v)]
     skipped = []
     for no in OrderedDict.fromkeys(list(P) + list(T)):
-        a, b = len(P.get(no, [])), len(T.get(no, []))
-        if a != b:
-            skipped.append(f'{no}: ' + ('송장번호가 없음' if not b else '붙여 넣은 목록에 없음' if not a else f'일련번호 {a}개, 송장번호 {b}개로 개수가 다름'))
+        a, b, kinds = len(P.get(no, [])), len(T.get(no, [])), len({t for t, _ in T.get(no, [])})
+        if not b: skipped.append(f'{no}: 송장번호가 없음')
+        elif not a: skipped.append(f'{no}: 붙여 넣은 목록에 없음')
+        elif kinds > 1 and a != b: skipped.append(f'{no}: 일련번호 {a}개, 송장번호 {b}개로 개수가 다름')
     lines, at = [], Counter()
     for no, s in pairs:
-        if len(P[no]) != len(T.get(no, [])): continue
-        t, name = T[no][at[no]]; at[no] += 1
-        lines.append({'serial': s, 'track': t, 'no': no, 'name': name, 'multi': len(P[no]) > 1})
-    return {'lines': lines, 'skipped': skipped, 'errors': errors}
+        ts = T.get(no, []); one = len({t for t, _ in ts}) == 1
+        if not ts or (not one and len(P[no]) != len(ts)): continue
+        t, name = ts[at[no]] if len(ts) == len(P[no]) else (ts[0][0], ', '.join(n for _, n in ts)); at[no] += 1
+        lines.append({'serial': s, 'track': t, 'no': no, 'name': name, 'multi': len(P[no]) > 1 and not one, 'shared': len(P[no]) > 1 and one})
+    return {'lines': lines, 'skipped': skipped, 'warns': warns, 'errors': errors}
 
 
 def upload_text(lines):
@@ -205,8 +223,9 @@ def main(a):
         track, e1 = read_track(a[1])
         with open(a[2], encoding='utf-8-sig') as f: pairs, e2 = read_pairs(f.read())
         m = match(track, pairs)
-        for x in m['lines']: print(x['serial'], x['track'], x['name'], '(여러 개 주문: 순서로 짝지음)' if x['multi'] else '')
+        for x in m['lines']: print(x['serial'], x['track'], x['name'], '(여러 개 주문: 순서로 짝지음)' if x['multi'] else '(합포장: 같은 송장번호)' if x['shared'] else '')
         for s in m['skipped']: print('!! 뺀 주문', s)
+        for s in m['warns']: print('!! 확인', s)
         if e1 + e2 + m['errors']: sys.exit('!! 만들지 않음\n' + '\n'.join(e1 + e2 + m['errors']))
         with open(a[3], 'w', encoding='ascii', newline='') as f: f.write(upload_text(m['lines']))
         print(f"저장: {len(m['lines'])}줄, 뺀 주문 {len(m['skipped'])}건")

@@ -1081,7 +1081,9 @@ return {**m, 'errors': _a['errs'] + e + m['errors'], 'text': _ms.upload_text(m['
     if (r.errors.length || !r.lines.length) { msMsg('msRes2', '만들지 않았습니다. 아래를 고친 뒤 다시 눌러 주세요.<br>' + (r.errors.length ? msList(r.errors) : '맞는 주문번호가 하나도 없습니다.')); return; }
     msMsg('msRes2', r.skipped.length ? `⚠ ${r.lines.length}줄을 만들었고, 짝이 안 맞는 주문 ${r.skipped.length}건은 <b>뺐습니다</b>.<br>${msList(r.skipped)}` : `✅ ${r.lines.length}줄이 모두 짝이 맞았습니다.`, r.skipped.length ? 'warn' : 'ok');
     $('msRes2').appendChild(msLink(`${msDay()}_무신사_송장등록.txt`, new Blob([r.text], { type: 'text/plain' }), '무신사 등록용 메모장', true));
-    const mu = r.lines.filter(x => x.multi);
+    const sh = r.lines.filter(x => x.shared), mu = r.lines.filter(x => x.multi);
+    if (r.warns.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg warn">확인해 주세요 (파일에는 넣었습니다).<br>${msList(r.warns)}</div>`);
+    if (sh.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg ok">합포장 ${new Set(sh.map(x => x.no)).size}건(${sh.length}줄)은 일련번호마다 같은 송장번호를 적었습니다.</div>`);
     if (mu.length) $('msRes2').insertAdjacentHTML('beforeend', `<div class="msg warn">한 주문에 상품이 여러 개인 ${new Set(mu.map(x => x.no)).size}건(${mu.length}줄)은 <b>적힌 순서대로</b> 짝지었습니다. 무신사 화면에서 상품이 맞는지 한두 건 확인하세요.</div>`
       + `<div class="mscroll"><table class="mtb"><tr><th>주문번호</th><th>주문일련번호</th><th>송장번호</th><th>상품</th></tr>${mu.map(x => `<tr><td class="n">${x.no}</td><td class="n">${x.serial}</td><td class="n">${x.track}</td><td>${esc(x.name)}</td></tr>`).join('')}</table></div>`);
   } catch (e) { msMsg('msRes2', '만들지 못했습니다: ' + esc(e.message)); }
