@@ -165,6 +165,12 @@
     <div id="jnLast"></div>
     <ul id="jnStock" class="files"></ul>
   </div>
+  <!-- 새 달 시작 (대표 요청 12/30): 현재고는 그대로 기초재고로, 1~31일 출고·입고 숫자를 지우고 '몇 월' 글자를 새 달로 -->
+  <div class="card hidden" id="jnMonCard">
+    <p class="step"><span class="num">🗓</span>새 달 시작 <small class="note" style="font-weight:400">매월 1일에 재고 엑셀만 올리고 합니다 (배송 파일을 올리면 숨겨짐)</small></p>
+    <div class="fold"><span><b>새 달</b> <input id="jnMon" type="text" inputmode="numeric" maxlength="2" style="width:56px"> 월</span></div>
+    <div id="jnMonPrev"></div>
+  </div>
   <div class="card">
     <p class="step"><span class="num">2</span>셀메이트 배송 파일 <small class="note" style="font-weight:400">여러 개 한꺼번에 올려도 됩니다</small></p>
     <div class="drop" id="jnDrop2">그날 받은 배송 파일(CSV·엑셀)을 누르거나 끌어다 놓으세요</div>
@@ -1372,6 +1378,7 @@ function jnReady() {
   jnBootWait();
   $('jnGo').classList.toggle('hidden', !jnRes);
   $('jnDone').classList.toggle('hidden', !jnStock && !jnShips.length);
+  jnMonShow();
   const blockers = jnBlockers();
   $('jnGo').disabled = !py || !jnRes || blockers.length > 0;
   $('jnGo').firstElementChild.textContent = blockers.length ? blockers[0] : '재고 엑셀 만들기';
@@ -1517,8 +1524,60 @@ $('jnGo').onclick = async () => {
 };
 const jnFixTable = rows => `<div class="mscroll"><table class="mtb"><tr><th>품번</th><th>사이즈</th><th>현재고</th><th>기초재고</th></tr>${rows.map(z => `<tr><td class="n">${esc(z.label)}</td><td class="n">${z.size}</td><td class="n">${z.stock_old} → <b>${z.stock_new}</b></td><td class="n">${esc(z.base_old == null ? '빈칸' : z.base_old)} → ${z.base_new}</td></tr>`).join('')}</table></div>`;
 
+// ---- 새 달 시작 (계산은 tool/jeans.py month_preview / month_make) ----
+let jnMonKey = '', jnMonRes = null;
+const jnMonDefault = () => { const d = new Date(), m = d.getMonth() + 1; return d.getDate() >= 20 ? m % 12 + 1 : m; };   // 20일 이후엔 다음 달
+async function jnMonShow() {
+  const on = !!(py && jnStock && !jnShips.length);
+  $('jnMonCard').classList.toggle('hidden', !on);
+  if (!on) { jnMonKey = ''; jnMonRes = null; return; }
+  if (!$('jnMon').value) $('jnMon').value = jnMonDefault();
+  const mon = +$('jnMon').value, key = [jnStock.name, jnStock.size, mon].join('|');
+  if (key === jnMonKey) return;
+  jnMonKey = key; jnMonRes = null;
+  if (!(mon >= 1 && mon <= 12)) { jnMsg('jnMonPrev', '새 달(1~12월)을 적어 주세요.'); return; }
+  try {
+    await jnWrite('/jn/stock.xlsx', jnStock.file);
+    if (key !== jnMonKey) return;
+    jnMonRes = jnPy('return _jn.month_preview("/jn/stock.xlsx", _a["m"])', { m: mon });
+  } catch (e) { jnMsg('jnMonPrev', esc(e.message)); return; }
+  const r = jnMonRes, same = r.old_month === mon;
+  $('jnMonPrev').innerHTML = (same ? `<div class="msg err"><b>⚠ 이미 ${mon}월로 넘긴 파일 같습니다</b> (날짜 칸이 ${mon}월). 다시 하면 이번 달 출고·입고 숫자가 지워집니다.<label class="opt"><input type="checkbox" id="jnMonOk"> 확인했고 그래도 새 달을 시작합니다</label></div>` : '')
+    + `<div class="msg warn" style="margin-top:10px">이렇게 바뀝니다 (${r.old_month ? r.old_month + '월' : '?'} 글자 → <b>${mon}월</b>)<br>
+      · 현재고 <b>${r.stock.toLocaleString()}장</b>은 그대로 → 기초재고로 옮김 (${r.base.length}칸 바뀜)<br>
+      ${r.neg.length ? `· 마이너스 현재고 ${r.neg.length}칸은 0으로: ${esc(r.neg.map(x => `${x.label} ${x.size} (${x.stock})`).join(', '))}<br>` : ''}
+      ${r.adj.cells ? `· 재고조정 ${r.adj.cells}칸(합 ${r.adj.qty})은 기초재고에 넣고 지움<br>` : ''}
+      · 지우는 숫자: 출고 1~31일 ${r.out.cells}칸(${r.out.qty}장), 봉제품 입고 1~31일 ${r.in.cells}칸(${r.in.qty}장)${r.cut.cells ? `, 재단품 출고 ${r.cut.cells}칸(${r.cut.qty}장)` : ''}<br>
+      · 두 시트의 날짜 칸·제목 ${r.labels}곳을 ${mon}월로. 수식은 그대로<br>
+      <small>지난달 마지막 날 출고까지 넣은 파일인지 확인하세요.</small></div>
+      <button type="button" class="go" id="jnMonGo"><span>${mon}월 재고 엑셀 만들기</span></button>`;
+  const ok = $('jnMonOk'), go = $('jnMonGo');
+  if (ok) { go.disabled = true; ok.onchange = () => go.disabled = !ok.checked; }
+  go.onclick = () => jnMonMake(mon);
+}
+async function jnMonMake(mon) {
+  const go = $('jnMonGo'); go.disabled = true;
+  try {
+    await jnWrite('/jn/stock.xlsx', jnStock.file);
+    const m = jnPy('return _jn.month_make("/jn/stock.xlsx", _a["m"], "/jn/mon.xlsx")', { m: mon });
+    const name = `청바지재고_${mon}월시작.xlsx`;
+    const blob = new Blob([py.FS.readFile('/jn/mon.xlsx')], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const box = document.createElement('div'); box.className = 'card';
+    box.innerHTML = `<p class="step" style="margin:0 0 8px"><span class="num">✓</span>${mon}월을 시작했습니다 · 현재고 ${m.stock.toLocaleString()}장 그대로</p>`;
+    box.appendChild(msLink(name, blob, '재고 엑셀 받기'));
+    box.insertAdjacentHTML('beforeend', `<p class="note">이제 이 파일로 ${mon}월 1일 출고부터 넣으면 됩니다. 엑셀에서 열면 수식이 다시 계산됩니다.</p>`);
+    $('jnRes').innerHTML = ''; $('jnRes').appendChild(box);
+    jnSave(box, { title: `청바지 새 달 시작 ${mon}월`, src: jnStock.name, day: 0, th: [] }, name, blob);
+    $('jnMonPrev').innerHTML = ''; $('jnMonCard').classList.add('hidden');
+    jnStock = null; jnMonKey = ''; jnShow(); jnReady();
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { jnMsg('jnMonPrev', '만들지 못했습니다: ' + esc(e.message)); }
+}
+$('jnMon').oninput = () => { clearTimeout(jnDayT); jnDayT = setTimeout(jnMonShow, 300); };
+
 $('jnNew').onclick = () => {
   jnStock = null; jnShips = []; jnRes = null; $('jnDay').value = '';
+  $('jnMon').value = '';
   for (const id of ['jnPrev', 'jnRes']) $(id).innerHTML = '';
   jnShow(); jnReady(); window.scrollTo({ top: 0, behavior: 'smooth' });
 };

@@ -369,6 +369,69 @@ def make(stock, ships, day, out, choices=None):
     return res
 
 
+
+# ---------------- 새 달 시작 (대표 요청 12/30) ----------------
+# 현재고는 그대로 두고 기초재고(H~M)에 옮김 (마이너스는 0, 재고조정은 기초재고에 넣고 지움),
+# 출고 1~31일(HJ~OM)·재고조정(OP~OU)·청바지입고 시트 재단 출고(AA~II)·봉제품 입고(IJ~PM) 숫자를 지우고
+# 두 시트 1~4행의 'N월' 글자를 새 달로 바꿈. 수식은 건드리지 않음. 짧은 달도 29~31일 글자는 그대로 (대표 답 12/31)
+_MON = re.compile(r'(\d+)(\s*)월')
+
+
+def _month_of(ws):
+    """출고 1일 칸 머리글의 '몇 월' (없으면 None)"""
+    m = _MON.search(str(ws.cell(3, HJ).value or ''))
+    return int(m.group(1)) if m else None
+
+
+def _roll(wb, ws, ins, month):
+    if _broken(ws) and [x for x in _broken(ws) if x[3] != 'odd']:
+        raise ValueError('현재고 수식이 깨진 칸이 있어서 새 달을 시작하지 않았습니다. 먼저 출고를 넣으면서 현재고 칸을 고쳐 주세요.')
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    res = {'base': [], 'neg': [], 'labels': 0, 'old_month': _month_of(ws), 'month': month}
+    cur = {(r, k): _calc(ws, ins, r, k) for r in range(R0, R1 + 1) for k in range(6)}
+    res['stock'] = sum(max(v, 0) for v in cur.values())
+    for (r, k), v in cur.items():
+        new = max(v, 0)
+        if v < 0: res['neg'].append({'label': _lab(ws, r), 'size': SIZES[k], 'stock': v})
+        c = ws.cell(r, H + k)
+        if (c.value if num(c.value) else None) != new and not (c.value is None and new == 0):
+            res['base'].append({'label': _lab(ws, r), 'size': SIZES[k], 'old': c.value, 'new': new}); c.value = new
+
+    def clear(sh, c1, c2, r1, r2):
+        n = s = 0
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                v = sh.cell(r, c).value
+                if num(v): n += 1; s += v; sh.cell(r, c).value = None
+        return {'cells': n, 'qty': s}
+    res['out'] = clear(ws, HJ, OM, R0, R1)
+    res['adj'] = clear(ws, OP, OP + 5, R0, R1)
+    res['cut'] = clear(ins, ci('AA'), ci('II'), R0 + 1, R1 + 1)
+    res['in'] = clear(ins, ci('IJ'), ci('PM'), R0 + 1, R1 + 1)
+    for sh in (ws, ins):
+        for r in range(1, 5):
+            for cell in sh[r]:
+                v = cell.value
+                if isinstance(v, str) and not v.startswith('=') and _MON.search(v):
+                    cell.value = _MON.sub(lambda m: f'{month}{m.group(2)}월', v, count=1); res['labels'] += 1
+    return res
+
+
+def month_preview(stock, month):
+    """새 달 시작 미리보기: 저장하지 않음"""
+    wb, ws, ins = _open(stock)
+    return _roll(wb, ws, ins, int(month))
+
+
+def month_make(stock, month, out):
+    wb, ws, ins = _open(stock)
+    res = _roll(wb, ws, ins, int(month))
+    after = sum(_calc(ws, ins, r, k) for r in range(R0, R1 + 1) for k in range(6))
+    if after != res['stock']: raise ValueError(f'현재고가 맞지 않아 저장하지 않았습니다 ({res["stock"]} -> {after}). 담당자에게 알려 주세요.')
+    wb.calculation.fullCalcOnLoad = True
+    wb.save(out)
+    return res
+
 if __name__ == '__main__':
     if len(sys.argv) < 5: sys.exit(__doc__)
     stock, day, out, *ships = sys.argv[1:]
